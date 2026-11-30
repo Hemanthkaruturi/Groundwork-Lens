@@ -411,7 +411,9 @@ def _export_single_repo(
             if has_handover:
                 try:
                     hm, _ = split_front_matter((spec_folder / "handover.md").read_text(encoding="utf-8"))
-                    handover_done = str(hm.get("status") or "").lower() in ("done", "complete", "completed", "approved") or bool(hm)
+                    # A handover.md means the work was handed over, with or
+                    # without front matter, unless it says it is still being written.
+                    handover_done = str(hm.get("status") or "").lower() not in ("draft", "in-progress", "in_progress")
                 except FrontMatterError:
                     handover_done = True
 
@@ -456,7 +458,7 @@ def _export_single_repo(
 
             # Approval waiting entries
             for d in docs:
-                if d["approval"] in ("draft", "in-review", "stale"):
+                if d.get("awaiting_approval"):
                     needs = d["still_needed"] if isinstance(d["still_needed"], list) else [f"{d['still_needed']} sign-off(s)"]
                     if not needs and owner:
                         needs = [owner]
@@ -574,7 +576,7 @@ def _export_single_repo(
         else:
             state_plain = "Being discussed" if rfc_info["interview_rows"] or str(meta.get("status") or "").lower() == "draft" else "Being discussed"
 
-        if app_state in ("draft", "in-review", "stale"):
+        if doc.get("awaiting_approval"):
             needs = doc["still_needed"] if isinstance(doc["still_needed"], list) else [f"{doc['still_needed']} sign-off(s)"]
             if not needs and owner:
                 needs = [owner]
@@ -774,6 +776,7 @@ def _export_single_repo(
                             "path": rel,
                             "title": str(meta.get("title") or req_id),
                             "approval": "draft",
+                            "awaiting_approval": False,
                             "approvers": [],
                             "signers": [],
                             "signed": [],

@@ -159,6 +159,60 @@
     });
   }
 
+  // Project page: sections fold open and shut, and Lens remembers which ones
+  // you closed. Browser storage can be missing or blocked, so every access is
+  // guarded and the page works the same without it (all sections open).
+  var foldKey = function (name) { return "lens.fold." + name; };
+  var folds = document.querySelectorAll("details[data-fold]");
+  for (var f = 0; f < folds.length; f++) {
+    try {
+      if (window.localStorage.getItem(foldKey(folds[f].getAttribute("data-fold"))) === "closed") {
+        folds[f].open = false;
+      }
+    } catch (e) { /* storage unavailable: leave it open */ }
+    folds[f].addEventListener("toggle", function (ev) {
+      var el = ev.currentTarget;
+      try {
+        if (el.open) window.localStorage.removeItem(foldKey(el.getAttribute("data-fold")));
+        else window.localStorage.setItem(foldKey(el.getAttribute("data-fold")), "closed");
+      } catch (e) { /* ignore */ }
+    });
+  }
+
+  // Opening a section from "At a glance" (or a #link) unfolds it first
+  var openFoldFor = function (hash) {
+    if (!hash || hash.length < 2) return;
+    var target = document.getElementById(decodeURIComponent(hash.slice(1)));
+    var fold = target && target.closest("details[data-fold]");
+    if (fold && !fold.open) fold.open = true;
+  };
+  window.addEventListener("hashchange", function () { openFoldFor(window.location.hash); });
+  document.addEventListener("click", function (ev) {
+    var link = ev.target.closest && ev.target.closest('a[href^="#"]');
+    if (link) openFoldFor(link.getAttribute("href"));
+  });
+  openFoldFor(window.location.hash);
+
+  // Long lists show their first rows and a "Show all N" button
+  var clampLists = document.querySelectorAll("[data-clamp]");
+  for (var c = 0; c < clampLists.length; c++) {
+    var extra = clampLists[c].querySelectorAll(".is-extra");
+    if (!extra.length) continue;
+    var total = clampLists[c].querySelectorAll(".list-row").length;
+    clampLists[c].classList.add("is-clamped");
+    var more = document.createElement("button");
+    more.type = "button";
+    more.className = "list-more";
+    more.textContent = "Show all " + total;
+    more.addEventListener("click", function (ev) {
+      var btn = ev.currentTarget;
+      var list = btn.previousElementSibling;
+      var clamped = list.classList.toggle("is-clamped");
+      btn.textContent = clamped ? "Show all " + list.querySelectorAll(".list-row").length : "Show fewer";
+    });
+    clampLists[c].parentNode.insertBefore(more, clampLists[c].nextSibling);
+  }
+
   // Format ISO timestamps in viewer's local timezone
   var timeEls = document.querySelectorAll("time[data-iso]");
   for (var i = 0; i < timeEls.length; i++) {

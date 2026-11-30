@@ -108,6 +108,17 @@ def _append_change_note(body: str, note: str) -> str:
     return f"## Changes\n\n{note_line}\n"
 
 
+def awaits_approval(approval_state: str) -> bool:
+    """The one rule for "Ready for approval", shared by export, status and Lens.
+
+    A document waits on a person only when its author asked for sign-off
+    (status in-review, or some sign-offs recorded) or it changed after it was
+    approved. A draft nobody asked to approve is not waiting on anyone, so
+    leftover documents of finished work are not counted.
+    """
+    return approval_state in ("in-review", "stale")
+
+
 def evaluate_document(
     repo: Path,
     rel_path: str,
@@ -189,6 +200,7 @@ def evaluate_document(
         "title": str(meta.get("title") or Path(rel_path).stem),
         "author": resolve_person(str(meta.get("owner") or meta.get("requested_by") or ""), people),
         "approval": approval_state,
+        "awaiting_approval": awaits_approval(approval_state),
         "approvers": approvers,
         "signoffs_required": target,
         "signers": signer_ids,

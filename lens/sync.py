@@ -91,6 +91,12 @@ def _parse_gitmodules_entries(gitmodules_text: str, workspace_full_name: str) ->
     return entries
 
 
+def _worktree_name(proj: dict[str, Any]) -> str:
+    """Folder name for an export worktree: the repo's short name, e.g. "brain"."""
+    name = str(proj.get("repo_full_name") or "").rstrip("/").rsplit("/", 1)[-1]
+    return name if name not in ("", ".", "..") else "repo"
+
+
 class SyncWorker:
     """Polls tracked projects via git ls-remote and stores engine JSON snapshots."""
 
@@ -432,7 +438,9 @@ class SyncWorker:
         user_token: str = "",
     ) -> dict[str, Any]:
         with tempfile.TemporaryDirectory(prefix="gw-wt-") as tmp_root:
-            wt_dir = Path(tmp_root) / "main"
+            # The engine names items after this folder when the repo's
+            # .groundwork/config.json has no name, so use the repo's own name.
+            wt_dir = Path(tmp_root) / _worktree_name(proj)
             sha = self._fetch_and_checkout_worktree(mirror_dir, fetch_spec, wt_dir, export_paths)
             sub_worktrees: list[tuple[str, Path]] = []
             sub_mirrors_cleanup: list[tuple[Path, Path]] = []
@@ -498,7 +506,7 @@ class SyncWorker:
         sub_name: str = "",
     ) -> dict[str, Any]:
         with tempfile.TemporaryDirectory(prefix="gw-pr-") as tmp_root:
-            wt_dir = Path(tmp_root) / "pr"
+            wt_dir = Path(tmp_root) / _worktree_name(proj)
             fetch_spec = f"+refs/heads/{pr.head_ref}:refs/remotes/origin/{pr.head_ref}"
             try:
                 sha = self._fetch_and_checkout_worktree(mirror_dir, fetch_spec, wt_dir, export_paths)

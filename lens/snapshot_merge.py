@@ -207,7 +207,9 @@ def merge_project_snapshots(
                     }
                 )
 
-            if d.get("approval") in ("draft", "in-review", "stale"):
+            # The engine decides what waits for approval; snapshots saved before
+            # it exported the flag fall back to the same rule.
+            if d.get("awaiting_approval", d.get("approval") in ("in-review", "stale")):
                 needs = d.get("still_needed")
                 needs_list = needs if isinstance(needs, list) else ([f"{needs} sign-off(s)"] if needs else [])
                 approvals_list.append(

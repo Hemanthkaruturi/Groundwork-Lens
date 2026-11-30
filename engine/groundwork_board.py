@@ -39,4 +39,12 @@ def format_board_text(board: dict[str, Any]) -> str:
         for w in it.get("waiting_on", []):
             inf = " (inferred)" if w.get("inferred") else ""
             lines.append(f"    waiting on {w['person']}{inf}: {w['what']}")
+    lines.append("")
+    if board["approvals_waiting"]:
+        lines.append("Ready for approval:")
+        for a in board["approvals_waiting"]:
+            needs = ", ".join(a.get("needs") or []) or "anyone who can approve"
+            lines.append(f"- {a['document']} ({a['state']}), waiting on {needs}")
+    else:
+        lines.append("Nothing is waiting for approval.")
     return "\n".join(lines)

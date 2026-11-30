@@ -104,6 +104,11 @@ class LensWriter:
         """Return (repo_full_name, default_branch) for workspace or single/sub-repo target."""
         if not repo_override or repo_override in ("Several", "Not sure", project["display_name"], project["repo_full_name"]):
             return project["repo_full_name"], project_branch(project)
+        # A single repo has no other repo to read from. The item's repo field is
+        # only a label (older syncs set it to a temp folder name such as "main"),
+        # so never turn it into another repo's path.
+        if not project.get("is_workspace"):
+            return project["repo_full_name"], project_branch(project)
 
         snap = self.store.get_latest_snapshot(project["id"])
         # Check workspace .gitmodules in mirror if available

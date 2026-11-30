@@ -225,7 +225,7 @@ def _cmd_status(args: argparse.Namespace) -> int:
             if not who or resolve_person(w["person"], people).lower() == who.lower():
                 waiting_tasks.append({"item": it["id"], "person": w["person"], "what": w["what"], "inferred": w["inferred"]})
         for d in it.get("documents", []):
-            if d["approval"] in ("draft", "in-review", "stale"):
+            if d.get("awaiting_approval"):
                 needs = d["still_needed"] if isinstance(d["still_needed"], list) else []
                 if not who or any(resolve_person(n, people).lower() == who.lower() for n in needs):
                     waiting_approvals.append({"document": d["path"], "approval": d["approval"], "needs": needs})

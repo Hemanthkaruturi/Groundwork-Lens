@@ -2,6 +2,8 @@
 {% block title %}{{ project.display_name }} — GroundWork Lens{% endblock %}
 {% block content %}
 
+<a class="back-link" href="/portfolio"><span aria-hidden="true">&larr;</span> All projects</a>
+
 <div class="project-head">
   <div>
     <h1 class="page-title">{{ project.display_name }}</h1>
@@ -78,11 +80,11 @@
 {% endif %}
 
 <!-- 1. WAITING ON A PERSON -->
-<section class="section tone-waiting" aria-labelledby="waiting">
-  <h2 id="waiting" class="section-head">Waiting on a person <span class="section-count">{{ view.counts.waiting }}</span></h2>
-  <div class="list">
+<details class="section section-fold tone-waiting" data-fold="waiting" open>
+  <summary><h2 id="waiting" class="section-head">Waiting on a person <span class="section-count">{{ view.counts.waiting }}</span></h2></summary>
+  <div class="list" data-clamp="5">
   {% for w in view.waiting_list %}
-    <a class="list-row" href="/projects/{{ project.id }}/item/{{ w.item.id | urlencode }}?ref={{ w.item.source_ref | urlencode }}">
+    <a class="list-row{% if loop.index > 5 %} is-extra{% endif %}" href="/projects/{{ project.id }}/item/{{ w.item.id | urlencode }}?ref={{ w.item.source_ref | urlencode }}">
       <div class="row-main">
         <div class="row-title">{{ w.item.title }}</div>
         <div class="row-sub">
@@ -101,14 +103,14 @@
     <div class="list-empty">Nothing is waiting on a person right now.</div>
   {% endfor %}
   </div>
-</section>
+</details>
 
 <!-- 2. READY FOR APPROVAL -->
-<section class="section tone-approval" aria-labelledby="approvals">
-  <h2 id="approvals" class="section-head">Ready for approval <span class="section-count">{{ view.counts.approvals }}</span></h2>
-  <div class="list">
+<details class="section section-fold tone-approval" data-fold="approvals" open>
+  <summary><h2 id="approvals" class="section-head">Ready for approval <span class="section-count">{{ view.counts.approvals }}</span></h2></summary>
+  <div class="list" data-clamp="5">
   {% for a in view.approvals_list %}
-    <a class="list-row"
+    <a class="list-row{% if loop.index > 5 %} is-extra{% endif %}"
        href="/projects/{{ project.id }}/doc?path={{ a.doc.path | urlencode }}&amp;repo={{ a.item.repo | urlencode }}&amp;ref={{ a.item.source_ref | urlencode }}&amp;pr={{ a.item.in_pr.number if a.item.in_pr else 0 }}">
       <div class="row-main">
         <div class="row-title">{{ a.doc.title or a.item.title }}<span class="row-kind">{{ a.doc.type }}</span></div>
@@ -123,10 +125,8 @@
         {% endif %}
         {% if a.is_stale %}
           <span class="badge badge-reapprove">Needs re-approval</span>
-        {% elif a.doc.approval == 'in-review' %}
-          <span class="badge badge-approval">Ready for approval</span>
         {% else %}
-          <span class="badge">Draft</span>
+          <span class="badge badge-approval">Ready for approval</span>
         {% endif %}
       </div>
     </a>
@@ -134,14 +134,14 @@
     <div class="list-empty">No documents are waiting for approval.</div>
   {% endfor %}
   </div>
-</section>
+</details>
 
 <!-- 3. BEING BUILT -->
-<section class="section tone-building" aria-labelledby="building">
-  <h2 id="building" class="section-head">Being built <span class="section-count">{{ view.counts.building }}</span></h2>
-  <div class="list">
+<details class="section section-fold tone-building" data-fold="building" open>
+  <summary><h2 id="building" class="section-head">Being built <span class="section-count">{{ view.counts.building }}</span></h2></summary>
+  <div class="list" data-clamp="5">
   {% for it in view.building_list %}
-    <a class="list-row" href="/projects/{{ project.id }}/item/{{ it.id | urlencode }}?ref={{ it.source_ref | urlencode }}">
+    <a class="list-row{% if loop.index > 5 %} is-extra{% endif %}" href="/projects/{{ project.id }}/item/{{ it.id | urlencode }}?ref={{ it.source_ref | urlencode }}">
       <div class="row-main">
         <div class="row-title">{{ it.title }}</div>
         <div class="row-sub">
@@ -169,14 +169,14 @@
     <div class="list-empty">No active features are currently in progress.</div>
   {% endfor %}
   </div>
-</section>
+</details>
 
 <!-- 4. OPEN BUGS -->
-<section class="section tone-bug" aria-labelledby="bugs">
-  <h2 id="bugs" class="section-head">Open bugs <span class="section-count">{{ view.counts.bugs }}</span></h2>
-  <div class="list">
+<details class="section section-fold tone-bug" data-fold="bugs" open>
+  <summary><h2 id="bugs" class="section-head">Open bugs <span class="section-count">{{ view.counts.bugs }}</span></h2></summary>
+  <div class="list" data-clamp="5">
   {% for b in view.bugs_list %}
-    <a class="list-row" href="/projects/{{ project.id }}/bug/{{ b.id | urlencode }}?ref={{ b.source_ref | urlencode }}">
+    <a class="list-row{% if loop.index > 5 %} is-extra{% endif %}" href="/projects/{{ project.id }}/bug/{{ b.id | urlencode }}?ref={{ b.source_ref | urlencode }}">
       <div class="row-main">
         <div class="row-title">{{ b.title }}</div>
         <div class="row-sub">
@@ -192,14 +192,14 @@
     <div class="list-empty">No open bugs.</div>
   {% endfor %}
   </div>
-</section>
+</details>
 
 <!-- SHIPPED RECENTLY -->
-<section class="section tone-done" aria-labelledby="shipped">
-  <h2 id="shipped" class="section-head">Shipped recently <span class="section-count">{{ view.shipped_list | length }}</span></h2>
-  <div class="list">
+<details class="section section-fold tone-done" data-fold="shipped" open>
+  <summary><h2 id="shipped" class="section-head">Shipped recently <span class="section-count">{{ view.shipped_list | length }}</span></h2></summary>
+  <div class="list" data-clamp="5">
   {% for s in view.shipped_list %}
-    <a class="list-row" href="/projects/{{ project.id }}/item/{{ s.id | urlencode }}">
+    <a class="list-row{% if loop.index > 5 %} is-extra{% endif %}" href="/projects/{{ project.id }}/item/{{ s.id | urlencode }}">
       <div class="row-main">
         <div class="row-title">{{ s.title }}</div>
         <div class="row-sub">{{ s.last_activity_rel }} <span class="mono-id">{{ s.id }}</span></div>
@@ -210,14 +210,14 @@
     <div class="list-empty">Nothing shipped in the last 30 days.</div>
   {% endfor %}
   </div>
-</section>
+</details>
 
 <!-- YOUR REQUESTS -->
-<section class="section tone-neutral" aria-labelledby="requests">
-  <h2 id="requests" class="section-head">Your requests <span class="section-count">{{ view.your_requests_list | length }}</span></h2>
-  <div class="list">
+<details class="section section-fold tone-neutral" data-fold="requests" open>
+  <summary><h2 id="requests" class="section-head">Your requests <span class="section-count">{{ view.your_requests_list | length }}</span></h2></summary>
+  <div class="list" data-clamp="5">
   {% for r in view.your_requests_list %}
-    <a class="list-row" href="/projects/{{ project.id }}/item/{{ r.id | urlencode }}">
+    <a class="list-row{% if loop.index > 5 %} is-extra{% endif %}" href="/projects/{{ project.id }}/item/{{ r.id | urlencode }}">
       <div class="row-main">
         <div class="row-title">{{ r.title }}</div>
         <div class="row-sub">{{ r.state_plain }} <span class="mono-id">{{ r.req_id or r.id }}</span></div>
@@ -228,7 +228,7 @@
     <div class="list-empty">No requests yet. Use Ask for a feature or Report a bug to start one.</div>
   {% endfor %}
   </div>
-</section>
+</details>
 
 <!-- WORKSPACE SUB-REPOS WITHOUT GROUNDWORK (N5) -->
 {% set unset_subs = [] %}
