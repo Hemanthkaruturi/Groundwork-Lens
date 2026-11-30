@@ -4,6 +4,11 @@
 
 Lens is self-hosted, open source (MIT), and works with GitHub, GitLab and local git repositories. It works on desktop and mobile.
 
+<img width="1904" height="915" alt="image" src="https://github.com/user-attachments/assets/5471a39b-e7b2-43d0-92ce-675a99ee1f17" />
+
+<img width="1886" height="910" alt="image" src="https://github.com/user-attachments/assets/b869bbfd-4830-4008-b56c-f7c9dbec6a34" />
+
+
 > [!IMPORTANT]
 > **Lens depends entirely on GroundWork.** It has no data of its own. Everything it shows comes from the files the [GroundWork plugin](https://github.com/Hemanthkaruturi/GroundWork) (`groundwork-specflow`) writes into your repository: RFCs, specs, plans, tasks, evals, handovers, bug records, requests and the `.groundwork/` folder.
 >
