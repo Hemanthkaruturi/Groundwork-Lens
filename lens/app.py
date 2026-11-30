@@ -565,9 +565,16 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
         if redir:
             return redir
         if req.method == "POST":
+            user_key = _user_key(sess)
             selected = set(req.form_list("repo_keys"))
             bad_branches: list[str] = []
-            existing = {f"{p['host_id']}:{p['repo_full_name']}": p["id"] for p in ctx.store.list_projects()}
+            # (repo key, tracked branch) -> project id; "" is the host's default branch.
+            all_projects = ctx.store.list_projects()
+            existing = {
+                (f"{p['host_id']}:{p['repo_full_name']}", p["tracked_branch"] or ""): p["id"] for p in all_projects
+            }
+            known_defaults = {f"{p['host_id']}:{p['repo_full_name']}": p["default_branch"] for p in all_projects}
+            keep: set[int] = set()
             for key in selected:
                 if ":" not in key:
                     continue
@@ -579,39 +586,60 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
                 adapter = adapter_for_host(host)
                 try:
                     info = adapter.get_repo_info(full_name, user_token=sess.get("user_token", ""))
-                    pid = ctx.store.upsert_project(
-                        host_id=hid,
-                        repo_full_name=info.full_name,
-                        display_name=info.name,
-                        default_branch=info.default_branch,
-                        archived=info.archived,
-                    )
                 except Exception:
-                    pid = existing.get(key) or ctx.store.upsert_project(hid, full_name, full_name.split("/")[-1])
-                ctx.store.follow_project(_user_key(sess), pid)
-                branch = req.form_val(f"branch:{key}").strip()
-                if branch and not _valid_branch_name(branch):
-                    bad_branches.append(f"{full_name} ({branch})")
-                    branch = ""
-                proj = ctx.store.get_project(pid) or {}
-                if branch == proj.get("default_branch"):
-                    branch = ""  # same as the host default: keep following the default if it changes
-                if branch != (proj.get("tracked_branch") or ""):
-                    ctx.store.set_project_tracked_branch(pid, branch)
-                ctx.sync_worker.sync_project(pid, user_token=sess.get("user_token", ""))
-            for key, pid in existing.items():
-                if key not in selected:
-                    ctx.store.unfollow_project(_user_key(sess), pid)
+                    info = None
+                if info is not None:
+                    default_branch = info.default_branch or ""
+                else:  # host unreachable: fall back to what Lens last saw
+                    default_branch = known_defaults.get(key, "")
+                # Each repo can be followed on several branches; empty fields are ignored,
+                # and nothing named means the default branch.
+                branches: list[str] = []
+                for raw in req.form_list(f"branch:{key}"):
+                    branch = raw.strip()
+                    if not branch:
+                        continue
+                    if not _valid_branch_name(branch):
+                        bad_branches.append(f"{full_name} ({branch})")
+                        continue
+                    if branch == default_branch:
+                        branch = ""  # the host default: keep following the default if it changes
+                    if branch not in branches:
+                        branches.append(branch)
+                if not branches:
+                    branches = [""]
+                for branch in branches:
+                    if info is not None:
+                        pid = ctx.store.upsert_project(
+                            host_id=hid,
+                            repo_full_name=info.full_name,
+                            display_name=info.name,
+                            default_branch=info.default_branch,
+                            archived=info.archived,
+                            tracked_branch=branch,
+                        )
+                    else:
+                        pid = existing.get((key, branch)) or ctx.store.upsert_project(
+                            hid, full_name, full_name.split("/")[-1], tracked_branch=branch
+                        )
+                    keep.add(pid)
+                    ctx.store.follow_project(user_key, pid)
+                    ctx.sync_worker.sync_project(pid, user_token=sess.get("user_token", ""))
+            for pid in existing.values():
+                if pid not in keep:
+                    ctx.store.unfollow_project(user_key, pid)
             if bad_branches:
                 return _redirect_with(
                     "/projects/select",
-                    err="These branch names are not valid, so Lens kept the default branch: " + ", ".join(bad_branches),
+                    err="These branch names are not valid, so Lens did not follow them: " + ", ".join(bad_branches),
                 )
             return app.redirect("/")
 
         followed_ids = {p["id"] for p in ctx.store.list_followed_projects(_user_key(sess))}
         all_projs = ctx.store.list_projects(include_demo=bool(sess.get("is_demo")))
-        proj_by_key = {f"{p['host_id']}:{p['repo_full_name']}": p for p in all_projs}
+        projs_by_key: dict[str, list[dict[str, Any]]] = {}
+        for p in all_projs:
+            projs_by_key.setdefault(f"{p['host_id']}:{p['repo_full_name']}", []).append(p)
         repos_vm: list[dict[str, Any]] = []
         for host in ctx.store.list_hosts():
             if host["kind"] == "local" and not sess.get("is_demo"):
@@ -620,18 +648,25 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
             try:
                 for r in adapter.list_repos(user_token=sess.get("user_token", "")):
                     key = f"{host['id']}:{r.full_name}"
-                    p = proj_by_key.get(key)
-                    snap = ctx.store.get_latest_snapshot(p["id"], project_branch(p)) if p else None
+                    default_branch = r.default_branch or "main"
+                    projs = projs_by_key.get(key, [])
+                    followed = [p for p in projs if p["id"] in followed_ids]
+                    # Show the branches this person follows, the default one first, filled in
+                    # so adding another branch never silently drops the default.
+                    followed.sort(key=lambda p: (bool(p["tracked_branch"]), p["tracked_branch"]))
+                    branches = [p["tracked_branch"] or default_branch for p in followed] or [default_branch]
+                    ref = (followed or projs or [None])[0]
+                    snap = ctx.store.get_latest_snapshot(ref["id"], project_branch(ref)) if ref else None
                     gw_stage = ((snap or {}).get("data") or {}).get("groundwork", {}).get("stage", "not-started")
                     repos_vm.append(
                         {
                             "host_id": host["id"],
                             "full_name": r.full_name,
                             "name": r.name,
-                            "followed": bool(p and p["id"] in followed_ids),
-                            "default_branch": r.default_branch or "main",
-                            "tracked_branch": (p or {}).get("tracked_branch") or "",
-                            "is_workspace": bool(p and p["is_workspace"]),
+                            "followed": bool(followed),
+                            "default_branch": default_branch,
+                            "branches": branches,
+                            "is_workspace": bool(ref and ref["is_workspace"]),
                             # None = Lens has not read this repo yet, so it cannot know.
                             "has_groundwork": (
                                 None
@@ -685,8 +720,8 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
             repo_full_name=full_name,
             display_name=full_name.split("/")[-1],
             is_public=True,
+            tracked_branch=branch,
         )
-        ctx.store.set_project_tracked_branch(pid, branch)
         ctx.store.follow_project(_user_key(sess), pid)
         ctx.sync_worker.sync_project(pid, force=True)
         return app.redirect(f"/projects/{pid}")

@@ -495,7 +495,7 @@ class TestClient:
     def post(
         self,
         path: str,
-        form: dict[str, str] | None = None,
+        form: dict[str, str | list[str]] | None = None,
         json_body: Any = None,
         raw_body: bytes | None = None,
         headers: dict[str, str] | None = None,
@@ -510,6 +510,6 @@ class TestClient:
             body = json.dumps(json_body).encode("utf-8")
             req_hdrs.setdefault("Content-Type", "application/json")
         else:
-            body = urlencode(form or {}).encode("utf-8")
+            body = urlencode(form or {}, doseq=True).encode("utf-8")
             req_hdrs.setdefault("Content-Type", "application/x-www-form-urlencoded")
         return self._call("POST", path, data=body, headers=req_hdrs, follow_redirects=follow_redirects)

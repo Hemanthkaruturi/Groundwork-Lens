@@ -13,7 +13,7 @@ from typing import Any
 
 from lens.crypto import KeyManager
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _MIGRATIONS: list[tuple[int, str]] = [
     (
@@ -119,6 +119,51 @@ _MIGRATIONS: list[tuple[int, str]] = [
         2,
         """
         ALTER TABLE projects ADD COLUMN tracked_branch TEXT NOT NULL DEFAULT '';
+        """,
+    ),
+    (
+        3,
+        # One project per (repo, branch), so the same repo can be followed on
+        # several branches. SQLite cannot change a UNIQUE constraint in place,
+        # so the table is rebuilt; foreign keys are off while it is swapped so
+        # dropping the old table does not cascade to snapshots and follows.
+        """
+        PRAGMA foreign_keys = OFF;
+        BEGIN;
+        CREATE TABLE projects_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            host_id INTEGER NOT NULL,
+            repo_full_name TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            default_branch TEXT NOT NULL DEFAULT 'main',
+            is_workspace INTEGER NOT NULL DEFAULT 0,
+            is_demo INTEGER NOT NULL DEFAULT 0,
+            is_public INTEGER NOT NULL DEFAULT 0,
+            idle_days INTEGER NOT NULL DEFAULT 14,
+            last_sync_at TEXT NOT NULL DEFAULT '',
+            last_sync_status TEXT NOT NULL DEFAULT 'pending',
+            last_sync_error TEXT NOT NULL DEFAULT '',
+            rate_limited_until TEXT NOT NULL DEFAULT '',
+            last_refused_push_error TEXT NOT NULL DEFAULT '',
+            archived INTEGER NOT NULL DEFAULT 0,
+            removed_groundwork_at TEXT NOT NULL DEFAULT '',
+            tracked_branch TEXT NOT NULL DEFAULT '',
+            FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE,
+            UNIQUE (host_id, repo_full_name, tracked_branch)
+        );
+        INSERT INTO projects_new(id, host_id, repo_full_name, display_name, default_branch, is_workspace,
+            is_demo, is_public, idle_days, last_sync_at, last_sync_status, last_sync_error,
+            rate_limited_until, last_refused_push_error, archived, removed_groundwork_at, tracked_branch)
+        SELECT id, host_id, repo_full_name,
+            CASE WHEN tracked_branch != '' THEN display_name || ' (' || tracked_branch || ')' ELSE display_name END,
+            default_branch, is_workspace, is_demo, is_public, idle_days, last_sync_at, last_sync_status,
+            last_sync_error, rate_limited_until, last_refused_push_error, archived, removed_groundwork_at,
+            tracked_branch
+        FROM projects;
+        DROP TABLE projects;
+        ALTER TABLE projects_new RENAME TO projects;
+        COMMIT;
+        PRAGMA foreign_keys = ON;
         """,
     ),
 ]
@@ -309,11 +354,20 @@ class LensStore:
         is_demo: bool = False,
         is_public: bool = False,
         archived: bool = False,
+        tracked_branch: str = "",
     ) -> int:
+        """Create or update the project for one repo on one branch.
+
+        ``tracked_branch`` empty means the host's default branch. The same repo
+        followed on another branch is a separate project, named "repo (branch)".
+        """
+        tracked_branch = tracked_branch.strip()
+        if tracked_branch:
+            display_name = f"{display_name} ({tracked_branch})"
         with self._lock:
             existing = self._conn.execute(
-                "SELECT id FROM projects WHERE host_id = ? AND repo_full_name = ?",
-                (host_id, repo_full_name),
+                "SELECT id FROM projects WHERE host_id = ? AND repo_full_name = ? AND tracked_branch = ?",
+                (host_id, repo_full_name, tracked_branch),
             ).fetchone()
             if existing:
                 pid = int(existing["id"])
@@ -330,10 +384,13 @@ class LensStore:
             cur = self._conn.execute(
                 """
                 INSERT INTO projects(host_id, repo_full_name, display_name, default_branch,
-                    is_workspace, is_demo, is_public, archived)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    is_workspace, is_demo, is_public, archived, tracked_branch)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (host_id, repo_full_name, display_name, default_branch, int(is_workspace), int(is_demo), int(is_public), int(archived)),
+                (
+                    host_id, repo_full_name, display_name, default_branch, int(is_workspace),
+                    int(is_demo), int(is_public), int(archived), tracked_branch,
+                ),
             )
             self._conn.commit()
             return int(cur.lastrowid)
@@ -383,12 +440,6 @@ class LensStore:
     def set_project_idle_days(self, project_id: int, idle_days: int) -> None:
         with self._lock:
             self._conn.execute("UPDATE projects SET idle_days = ? WHERE id = ?", (max(1, idle_days), project_id))
-            self._conn.commit()
-
-    def set_project_tracked_branch(self, project_id: int, branch: str) -> None:
-        """Pin the branch Lens reads. An empty string follows the host's default branch."""
-        with self._lock:
-            self._conn.execute("UPDATE projects SET tracked_branch = ? WHERE id = ?", (branch.strip(), project_id))
             self._conn.commit()
 
     def set_project_default_branch(self, project_id: int, branch: str) -> None:

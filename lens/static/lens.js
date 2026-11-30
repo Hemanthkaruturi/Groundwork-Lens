@@ -98,10 +98,9 @@
   document.addEventListener("focusin", function (ev) {
     var input = ev.target;
     if (!input.matches || !input.matches("input[data-branches-repo]")) return;
-    if (input.getAttribute("data-branches-loaded")) return;
-    input.setAttribute("data-branches-loaded", "1");
     var list = document.getElementById(input.getAttribute("list"));
-    if (!list) return;
+    if (!list || list.getAttribute("data-branches-loaded")) return;
+    list.setAttribute("data-branches-loaded", "1");
     var qs = new URLSearchParams();
     qs.set("host_id", input.getAttribute("data-branches-host"));
     qs.set("repo", input.getAttribute("data-branches-repo"));
@@ -140,6 +139,23 @@
     searchInput.addEventListener("input", applyRepoSearch);
     searchInput.addEventListener("keydown", function (ev) {
       if (ev.key === "Enter") ev.preventDefault(); // don't submit the form from the search box
+    });
+  }
+
+  // Project picker: follow a repo on another branch by adding a field for it
+  var addBranchBtns = document.querySelectorAll("[data-add-branch]");
+  for (var b = 0; b < addBranchBtns.length; b++) {
+    addBranchBtns[b].classList.remove("hidden");
+    addBranchBtns[b].addEventListener("click", function (ev) {
+      ev.preventDefault();
+      var wrap = ev.currentTarget.closest("[data-branch-list]");
+      var first = wrap && wrap.querySelector("input.branch-input");
+      if (!first) return;
+      var input = first.cloneNode(false);
+      input.value = "";
+      input.placeholder = "another branch, e.g. dev";
+      wrap.insertBefore(input, ev.currentTarget);
+      input.focus();
     });
   }
 

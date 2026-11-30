@@ -6,7 +6,9 @@
 <h1 class="page-title">Choose projects to follow</h1>
 <p class="page-lede mb-md">
   Pick the repositories or GroundWork workspaces you want on your dashboard. Following a workspace automatically includes its sub-repos.
-  Lens reads each repo's default branch unless you name another branch.
+  Lens reads each repo's default branch unless you name others. To follow a repo on several branches,
+  add a branch for each one: every branch shows up as its own project, such as "app (dev)".
+  Clear a branch field to stop following that branch.
 </p>
 
 {% if repos %}
@@ -19,6 +21,7 @@
   </div>
   <div class="stack-sm">
     {% for r in repos %}
+    {% set repo_index = loop.index %}
     <label class="card choice" data-repo-name="{{ r.full_name | lower }}">
       <input type="checkbox" name="repo_keys" value="{{ r.host_id }}:{{ r.full_name }}"
              {% if r.followed %}checked{% endif %}>
@@ -42,17 +45,22 @@
           <div class="meta-line mt-xs">GroundWork is not set up here yet.</div>
         {% endif %}
         <div class="branch-field">
-          <span class="branch-field-label">Branch</span>
-          <input type="text" class="branch-input"
-                 name="branch:{{ r.host_id }}:{{ r.full_name }}"
-                 value="{{ r.tracked_branch }}"
-                 placeholder="{{ r.default_branch }} (default)"
-                 aria-label="Branch to follow in {{ r.full_name }}"
-                 list="branch-list-{{ loop.index }}"
-                 data-branches-host="{{ r.host_id }}"
-                 data-branches-repo="{{ r.full_name }}"
-                 autocomplete="off" spellcheck="false">
-          <datalist id="branch-list-{{ loop.index }}"></datalist>
+          <span class="branch-field-label">Branches</span>
+          <div class="branch-list" data-branch-list>
+            {% for b in r.branches %}
+            <input type="text" class="branch-input"
+                   name="branch:{{ r.host_id }}:{{ r.full_name }}"
+                   value="{{ b }}"
+                   placeholder="branch name"
+                   aria-label="Branch to follow in {{ r.full_name }}"
+                   list="branch-list-{{ repo_index }}"
+                   data-branches-host="{{ r.host_id }}"
+                   data-branches-repo="{{ r.full_name }}"
+                   autocomplete="off" spellcheck="false">
+            {% endfor %}
+            <datalist id="branch-list-{{ repo_index }}"></datalist>
+            <button type="button" class="btn btn-ghost btn-sm branch-add hidden" data-add-branch>+ Add another branch</button>
+          </div>
         </div>
       </div>
     </label>

@@ -1972,9 +1972,22 @@ details[open] > summary::before {
 
 .branch-field {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   margin-top: 10px;
+}
+
+.branch-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.branch-list .branch-add {
+  padding-left: 0;
 }
 
 .choice:not(:has(input[type="checkbox"]:checked)) .branch-field {
@@ -1985,9 +1998,11 @@ details[open] > summary::before {
   font-size: 13px;
   color: var(--ink-soft);
   flex-shrink: 0;
+  line-height: 32px;
 }
 
 .branch-field input.branch-input {
+  width: 100%;
   max-width: 280px;
   min-height: 32px;
   padding: 5px 9px;
