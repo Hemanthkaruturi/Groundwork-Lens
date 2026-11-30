@@ -4,7 +4,8 @@
 
 Lens is self-hosted, open source (MIT), and works with GitHub, GitLab and local git repositories. It works on desktop and mobile.
 
-<img width="1904" height="915" alt="image" src="https://github.com/user-attachments/assets/5471a39b-e7b2-43d0-92ce-675a99ee1f17" />
+<img width="1905" height="915" alt="image" src="https://github.com/user-attachments/assets/18907d30-8634-42e8-98e4-e782dd0863a9" />
+
 
 <img width="1886" height="910" alt="image" src="https://github.com/user-attachments/assets/b869bbfd-4830-4008-b56c-f7c9dbec6a34" />
 
