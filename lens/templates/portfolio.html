@@ -5,7 +5,7 @@
 <div class="project-head">
   <div>
     <h1 class="page-title">Your projects</h1>
-    <p class="page-lede">What is waiting, what needs sign-off, and what is being built, across every project you follow.</p>
+    <p class="page-lede">What is waiting, what needs sign-off, and what is in progress, across every project you follow.</p>
   </div>
   <a class="btn btn-ghost btn-sm" href="/projects/select">Manage projects</a>
 </div>
@@ -34,15 +34,15 @@
       </a>
       <a class="count-pill tone-building" href="/projects/{{ c.project.id }}#building">
         <strong>{{ c.counts.building }}</strong>
-        <span>Being built</span>
+        <span>In progress</span>
       </a>
       <a class="count-pill tone-bug" href="/projects/{{ c.project.id }}#bugs">
         <strong>{{ c.counts.bugs }}</strong>
         <span>Open bugs</span>
       </a>
-      <a class="count-pill tone-done" href="/projects/{{ c.project.id }}#{{ 'shipped' if c.counts.shipped or not c.counts.finished else 'finished' }}">
-        <strong>{{ c.counts.built }}</strong>
-        <span>Built</span>
+      <a class="count-pill tone-done" href="/projects/{{ c.project.id }}#shipped">
+        <strong>{{ c.counts.shipped }}</strong>
+        <span>Shipped</span>
       </a>
     </div>
   </div>

@@ -1,5 +1,5 @@
 """Timelines read the plugin's ledger format and show when things happened,
-finished work stays visible after 30 days, and inner pages have a way back."""
+all shipped work is listed however old, and inner pages have a way back."""
 
 from __future__ import annotations
 
@@ -94,24 +94,25 @@ class TestFinishedWorkAndNavigation(LocalProjectCase):
         self.assertIn("Owner: Sam Ortiz", html)
         self.assertNotIn("[&#39;", html)
 
-    def test_finished_work_older_than_30_days_is_listed(self) -> None:
+    def test_all_shipped_work_is_in_one_section(self) -> None:
         status, _, body = self.client.get(f"/projects/{self.pid}")
         html = body.decode("utf-8")
         self.assertEqual(status, 200)
-        self.assertIn('id="finished" class="section-head">Finished earlier', html)
-        self.assertIn("Old work", html)
-        self.assertIn('href="#finished"', html)
-        self.assertIn('data-fold="finished">', html)  # collapsed until opened
-        self.assertNotIn("No active features are currently in progress.", html)
+        self.assertIn('id="shipped" class="section-head">Shipped <span', html)
+        shipped = html[html.index('id="shipped"') : html.index("</details>", html.index('id="shipped"'))]
+        # Months-old work is listed with the recent one, newest first.
+        self.assertIn("Old work", shipped)
+        self.assertLess(shipped.index("002-finished"), shipped.index("004-old"))
+        self.assertNotIn("Finished earlier", html)
+        self.assertNotIn("Shipped recently", html)
 
-    def test_overview_counts_built_features(self) -> None:
+    def test_overview_counts_shipped_features(self) -> None:
         proj = self.store.get_project(self.pid)
         vm = merge_project_snapshots(proj, self.store.get_latest_snapshot(self.pid, "main"), [])
-        # 002-finished shipped recently, 004-old finished earlier.
-        self.assertEqual((vm["counts"]["shipped"], vm["counts"]["finished"], vm["counts"]["built"]), (1, 1, 2))
+        self.assertEqual(vm["counts"]["shipped"], 2)
         status, _, body = self.client.get("/portfolio")
         self.assertEqual(status, 200)
-        self.assertIn("<span>Built</span>", body.decode("utf-8"))
+        self.assertIn("<span>Shipped</span>", body.decode("utf-8"))
 
     def test_inner_pages_have_a_back_button(self) -> None:
         pages = {

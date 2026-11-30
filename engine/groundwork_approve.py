@@ -127,7 +127,7 @@ def awaits_approval(doc: dict[str, Any], item_stage: str = "") -> bool:
         state == "draft"
         and doc.get("type") in ("rfc", "spec", "contract")
         and bool(doc.get("can_approve"))
-        and item_stage not in ("build", "handover", "done")
+        and item_stage not in ("build", "verify", "handover", "signoff", "done")
     )
 
 

@@ -496,13 +496,36 @@ def _export_single_repo(
                 except FrontMatterError:
                     handover_done = True
 
-            if str(spec_meta.get("status") or "").lower() == "done" or handover_done:
+            # Evals are run once the build is finished; evals.md records the result
+            # in its front matter (status: passed, or failed while something is wrong).
+            evals_status = ""
+            if (spec_folder / "evals.md").is_file():
+                evals_status = str(split_front_matter_safe(spec_folder / "evals.md")[0].get("status") or "").strip().lower()
+                evals_status = "passed" if evals_status in ("passed", "pass") else (
+                    "failed" if evals_status in ("failed", "failing", "fail") else "pending"
+                )
+
+            # Done means handed over with nothing left to sign: a document still in
+            # review, partly signed or changed after approval keeps the work open.
+            # (Drafts left on built work are not sign-off requests; see awaits_approval.)
+            unsigned = [d for d in docs if d.get("approval") in ("in-review", "stale")]
+            finished = str(spec_meta.get("status") or "").lower() == "done" or handover_done
+            if finished and unsigned:
+                stage = "signoff"
+                state = "handover done, sign-off pending"
+                state_plain = "Handed over, waiting for sign-off"
+            elif finished:
                 stage = "done"
                 state = "handover done"
                 state_plain = "Done"
-            elif total_count > 0 and done_count == total_count and not has_handover:
+            elif total_count > 0 and done_count == total_count and evals_status in ("pending", "failed"):
+                stage = "verify"
+                state = f"tasks all done, evals {evals_status}"
+                state_plain = "Built, evals failing" if evals_status == "failed" else "Built, evals pending"
+            elif total_count > 0 and done_count == total_count:
+                # The handover is missing, or started but not finished.
                 stage = "handover"
-                state = "tasks all done, handover missing"
+                state = "tasks all done, handover " + ("unfinished" if has_handover else "missing")
                 state_plain = "Built, being handed over"
             elif total_count > 0 and (done_count > 0 or any(t["state"] == "in_progress" for t in tasks_list)):
                 stage = "build"
@@ -620,6 +643,7 @@ def _export_single_repo(
                 unfilled=unfilled,
                 missing=[n for n in ("plan.md", "tasks.md", "evals.md") if not (spec_folder / n).is_file()],
                 handover="done" if handover_done else ("unfinished" if has_handover else "none"),
+                evals=evals_status,
             )
 
             item_obj: dict[str, Any] = {

@@ -77,12 +77,14 @@ def feature(
     unfilled: list[str],
     missing: list[str],
     handover: str,
+    evals: str = "",
 ) -> str:
     """Next action for a spec folder.
 
     ``folder``: e.g. "specs/002-cost-dashboard". ``unfilled``: spec/plan/tasks/evals
     files that still hold [TODO] or [NEEDS CLARIFICATION]. ``missing``: plan/tasks/evals
-    files that do not exist. ``handover``: "none", "unfinished" or "done".
+    files that do not exist. ``handover``: "none", "unfinished" or "done". ``evals``:
+    the result recorded in evals.md: "passed", "failed", "pending", or "" without one.
     """
     if lineage == ARCHIVED:
         return ""
@@ -105,6 +107,10 @@ def feature(
 
     open_tasks = [t for t in tasks if t.get("state") != "done"]
     started = any(t.get("state") in ("done", "in_progress") for t in tasks)
+
+    if stage == "signoff":
+        unsigned = next((d for d in docs if d.get("approval") == "in-review"), None)
+        return _sign_off(unsigned, _doc_name(unsigned)) if unsigned else ""
 
     if stage == "done":
         if waiting_on:
@@ -135,6 +141,10 @@ def feature(
         return "Write the tasks."
 
     if not open_tasks:
+        if evals == "failed":
+            return f"Fix what the evals caught, run {folder}/evals.md again, then set its status to passed."
+        if evals == "pending":
+            return f"Run the evals in {folder}/evals.md, then set its status to passed."
         if handover == "unfinished":
             return f"Finish the handover: {folder}/handover.md."
         return f"Write the handover: {folder}/handover.md."

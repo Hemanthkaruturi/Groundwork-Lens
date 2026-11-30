@@ -219,8 +219,10 @@ def merge_project_snapshots(
     building_list: list[dict[str, Any]] = []
     bugs_list: list[dict[str, Any]] = []
     shipped_list: list[dict[str, Any]] = []
-    finished_list: list[dict[str, Any]] = []
     your_requests_list: list[dict[str, Any]] = []
+
+    # RFCs a spec already cites: their work is tracked by that spec's item.
+    cited_rfcs = {str(it.get("rfc") or "") for it in all_items if it.get("kind") == "feature"} - {""}
 
     for it in active_items:
         it["last_activity_rel"] = relative_time(it.get("last_activity", ""), ref_now)
@@ -292,17 +294,21 @@ def merge_project_snapshots(
                 bugs_list.append(it)
             continue
 
-        # Shipped recently (handover/done or deployed in last 30 days)
-        shipped_ts = it.get("shipped_at") or (it.get("last_activity") if it.get("stage") == "done" else "")
-        if shipped_ts and days_since(shipped_ts, ref_now) <= 30:
+        # Shipped: every done feature (handed over, nothing left to sign), however
+        # long ago, so finished work never vanishes from the page.
+        if it.get("kind") == "feature" and it.get("stage") == "done":
+            shipped_ts = it.get("shipped_at") or it.get("last_activity") or ""
+            it["shipped_rel"] = relative_time(shipped_ts, ref_now) if shipped_ts else ""
             shipped_list.append(it)
-        elif it.get("kind") == "feature" and it.get("stage") == "done":
-            # Finished longer ago: still listed, so finished work never vanishes.
-            it["finished_rel"] = relative_time(shipped_ts, ref_now) if shipped_ts else ""
-            finished_list.append(it)
 
-        # Being built (features/RFCs not done and not legacy)
-        if it.get("kind") == "feature" and it.get("stage") != "done":
+        # In progress: features not done, and RFCs that are neither waiting for
+        # sign-off (they are under Ready for approval) nor carried on by a spec.
+        in_progress_rfc = (
+            it.get("kind") == "rfc"
+            and it.get("rfc") not in cited_rfcs
+            and not any(d.get("awaiting_approval", d.get("approval") in ("in-review", "stale")) for d in it.get("documents") or [])
+        )
+        if (it.get("kind") == "feature" and it.get("stage") != "done") or in_progress_rfc:
             idle_d = days_since(it.get("last_activity", ""), ref_now)
             it["idle_notice"] = f"no activity for {idle_d} days" if idle_d >= idle_threshold else ""
             if it.get("last_note"):
@@ -314,7 +320,6 @@ def merge_project_snapshots(
     building_list.sort(key=lambda it: it.get("last_activity") or "", reverse=True)  # newest first
     bugs_list.sort(key=lambda it: ({"critical": 0, "high": 1, "medium": 2, "low": 3}.get(it.get("severity", "medium"), 2), -(days_since(it.get("last_activity", ""), ref_now))))
     shipped_list.sort(key=lambda it: it.get("shipped_at") or it.get("last_activity") or "", reverse=True)
-    finished_list.sort(key=lambda it: it.get("shipped_at") or it.get("last_activity") or "", reverse=True)
 
     # Detect N1-N9 state
     gw_block = main_data.get("groundwork") or {"stage": "not-started", "stage_number": 0, "found": [], "missing": [], "next_steps": [], "unreadable": []}
@@ -337,7 +342,6 @@ def merge_project_snapshots(
         "building_list": building_list,
         "bugs_list": bugs_list,
         "shipped_list": shipped_list,
-        "finished_list": finished_list,
         "your_requests_list": your_requests_list,
         "legacy_items": legacy_items,
         "groundwork": gw_block,
@@ -352,8 +356,5 @@ def merge_project_snapshots(
             "building": len(building_list),
             "bugs": len(bugs_list),
             "shipped": len(shipped_list),
-            "finished": len(finished_list),
-            # Every finished feature, however long ago it was handed over.
-            "built": len(shipped_list) + len(finished_list),
         },
     }

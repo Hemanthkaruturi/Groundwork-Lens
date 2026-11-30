@@ -25,11 +25,13 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def _feature(repo: Path, slug: str, tasks: str, spec_extra: str = "", handover: str | None = None) -> None:
+def _feature(
+    repo: Path, slug: str, tasks: str, spec_extra: str = "", handover: str | None = None, evals: str = "passed"
+) -> None:
     f = repo / "specs" / slug
     _write(f / "spec.md", f"---\ntitle: {slug}\nrfc: (none)\nowner: Maya Chen\nstatus: approved\n{spec_extra}---\n\nBody.\n")
-    for n in ("plan.md", "evals.md"):
-        _write(f / n, "Written.\n")
+    _write(f / "plan.md", "Written.\n")
+    _write(f / "evals.md", (f"---\nstatus: {evals}\n---\n\n" if evals else "") + "Written.\n")
     _write(f / "tasks.md", tasks)
     if handover is not None:
         _write(f / "handover.md", handover)
@@ -58,6 +60,7 @@ class TestFeatureNextAction(unittest.TestCase):
                 "Fill in tasks.md, or delete specs/003-skeleton/ if this work is not going ahead.",
             )
             self.assertEqual(items["004-shipped"]["next_action"], "")
+            self.assertEqual(items["002-building"]["stage"], "build")
 
     def test_task_legend_is_not_an_open_task(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -123,6 +126,56 @@ class TestContracts(unittest.TestCase):
             self.assertIn("Finish the contract", c["next_action"])
 
 
+class TestEvalsAfterBuild(unittest.TestCase):
+    def test_built_feature_waits_for_its_evals(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = create_minimal_gw_repo(Path(td) / "r")
+            _feature(repo, "001-unrun", "- [x] **T001** — Code\n", evals="")
+            _feature(repo, "002-draft", "- [x] **T001** — Code\n", evals="draft")
+            _feature(repo, "003-failed", "- [x] **T001** — Code\n", evals="failed")
+            _feature(repo, "004-passed", "- [x] **T001** — Code\n", evals="passed")
+            _feature(repo, "005-half", "- [x] **T001** — Code\n- [ ] **T002** — Page\n", evals="")
+            items = _items(repo)
+            for slug in ("001-unrun", "002-draft"):
+                self.assertEqual(items[slug]["stage"], "verify")
+                self.assertEqual(items[slug]["state_plain"], "Built, evals pending")
+                self.assertEqual(
+                    items[slug]["next_action"], f"Run the evals in specs/{slug}/evals.md, then set its status to passed."
+                )
+            self.assertEqual(items["003-failed"]["state_plain"], "Built, evals failing")
+            self.assertIn("Fix what the evals caught", items["003-failed"]["next_action"])
+            self.assertEqual(items["004-passed"]["state_plain"], "Built, being handed over")
+            # Evals are run once the build is finished, not while steps are open.
+            self.assertEqual(items["005-half"]["stage"], "build")
+
+    def test_handed_over_feature_is_done_whatever_the_evals_say(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = create_minimal_gw_repo(Path(td) / "r")
+            _feature(repo, "001-x", "- [x] **T001** — Code\n", handover="# Handover\n\nShipped.\n", evals="")
+            self.assertEqual(_items(repo)["001-x"]["stage"], "done")
+
+
+class TestDoneNeedsNothingLeftToSign(unittest.TestCase):
+    def test_handed_over_work_with_a_document_in_review_is_not_done(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = create_minimal_gw_repo(Path(td) / "r")
+            _write(repo / "DECISIONS" / "RFC-0001-x.md", "---\nid: RFC-0001\ntitle: X\nstatus: in-review\n---\n\nX.\n")
+            _feature(repo, "001-x", "- [x] **T001** — Code\n", "rfc: RFC-0001\n", handover="# Handover\n\nShipped.\n")
+            it = _items(repo)["001-x"]
+            self.assertEqual(it["stage"], "signoff")
+            self.assertEqual(it["state_plain"], "Handed over, waiting for sign-off")
+            self.assertTrue(it["next_action"].startswith("Approve RFC-0001"))
+
+    def test_unfinished_handover_is_not_still_being_built(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = create_minimal_gw_repo(Path(td) / "r")
+            _feature(repo, "001-x", "- [x] **T001** — Code\n", handover="---\nstatus: draft\n---\n\n# Handover\n")
+            it = _items(repo)["001-x"]
+            self.assertEqual(it["stage"], "handover")
+            self.assertEqual(it["state_plain"], "Built, being handed over")
+            self.assertEqual(it["next_action"], "Finish the handover: specs/001-x/handover.md.")
+
+
 class TestPages(unittest.TestCase):
     def setUp(self) -> None:
         self._td = tempfile.TemporaryDirectory()
@@ -169,3 +222,72 @@ class TestPages(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestInProgressSection(unittest.TestCase):
+    """RFCs between interview and spec, and features being planned, built or checked."""
+
+    def setUp(self) -> None:
+        self._td = tempfile.TemporaryDirectory()
+        td = Path(self._td.name)
+        self.app = create_app(td / "data", start_worker=False)
+        self.client = TestClient(self.app)
+        self.client.get("/demo", follow_redirects=True)
+        host_root = td / "host"
+        repo = create_minimal_gw_repo(host_root / "brain", name="brain")
+        (repo / ".groundwork" / "config.json").write_text(json.dumps({"kind": "repo", "name": "brain"}), encoding="utf-8")
+        dec = repo / "DECISIONS"
+        # Approved, no spec yet: the next step is the spec.
+        _write(dec / "RFC-0001-export.md", "---\nid: RFC-0001\ntitle: Export to CSV\nstatus: approved\n---\n\nX.\n")
+        # Approved and carried on by a spec: tracked by the spec, not twice.
+        _write(dec / "RFC-0002-alerts.md", "---\nid: RFC-0002\ntitle: Alerts RFC\nstatus: approved\n---\n\nX.\n")
+        # Sent for sign-off: under Ready for approval, not In progress.
+        _write(dec / "RFC-0003-sso.md", "---\nid: RFC-0003\ntitle: Single sign-on\nstatus: in-review\n---\n\nX.\n")
+        _feature(repo, "001-alerts", "- [x] **T001** — Code\n", "rfc: RFC-0002\n", evals="")
+        commit_all(repo, "init")
+        # Approve RFC-0001 and RFC-0002 through the engine's own record.
+        from engine.groundwork_common import save_approvals
+        from tests.helpers import doc_hash
+
+        save_approvals(
+            repo,
+            {
+                rel: {"hash": doc_hash(repo / rel), "signers": [{"who": "Maya Chen", "when": "2026-11-20T12:00:00Z"}]}
+                for rel in ("DECISIONS/RFC-0001-export.md", "DECISIONS/RFC-0002-alerts.md")
+            },
+        )
+        commit_all(repo, "approve")
+        store = self.app.ctx.store
+        hid = store.upsert_host("local", "Local", str(host_root), str(host_root))
+        self.pid = store.upsert_project(hid, "brain", "brain")
+        self.app.ctx.sync_worker.sync_project(self.pid, force=True)
+
+    def tearDown(self) -> None:
+        self.app.ctx.close()
+        self._td.cleanup()
+
+    def _section(self, html: str, anchor: str) -> str:
+        start = html.index(f'id="{anchor}"')
+        end = html.index("</details>", start)
+        return html[start:end]
+
+    def test_in_progress_lists_approved_rfc_and_built_feature(self) -> None:
+        status, _, body = self.client.get(f"/projects/{self.pid}")
+        self.assertEqual(status, 200)
+        html = body.decode()
+        progress = self._section(html, "building")
+        self.assertIn("In progress", progress)
+        self.assertIn("Export to CSV", progress)
+        self.assertIn("Write the spec for it.", progress)
+        self.assertIn("Built, evals pending", progress)
+        self.assertNotIn("Alerts RFC", progress)
+        self.assertNotIn("Single sign-on", progress)
+        self.assertIn("Single sign-on", self._section(html, "approvals"))
+        self.assertNotIn("Being built", html)
+
+    def test_rfc_row_opens_its_item_page(self) -> None:
+        status, _, body = self.client.get(f"/projects/{self.pid}/item/RFC-0001?ref=main")
+        self.assertEqual(status, 200)
+        html = body.decode()
+        self.assertIn("Export to CSV", html)
+        self.assertIn("Write the spec for it.", html)
