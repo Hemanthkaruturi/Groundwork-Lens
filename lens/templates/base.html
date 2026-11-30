@@ -77,7 +77,7 @@
   <div class="main-col">
     {% if show_sidebar and active_project %}
     <header class="topbar">
-      <div class="topbar-crumb"><a href="/portfolio">Projects</a><span aria-hidden="true">/</span><a href="/projects/{{ active_project.id }}">{{ active_project.display_name }}</a></div>
+      <div class="topbar-crumb"><a href="/portfolio">Projects</a><span aria-hidden="true">/</span><a href="/projects/{{ active_project.id }}">{{ active_project.display_name }}</a>{% block crumb_extra %}{% endblock %}</div>
       {% if active_project_can_request %}
       <div class="topbar-actions">
         <a class="btn btn-secondary btn-sm" href="/projects/{{ active_project.id }}/request/bug">Report a bug</a>

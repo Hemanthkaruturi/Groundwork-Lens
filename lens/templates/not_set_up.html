@@ -2,6 +2,7 @@
 {% block title %}{{ project.display_name }} — Not Set Up{% endblock %}
 {% block main_class %}container-narrow{% endblock %}
 {% block content %}
+<nav class="page-nav" aria-label="Page navigation"><a class="back-link" href="/portfolio" data-back><span aria-hidden="true">&larr;</span> Back</a></nav>
 <h1 class="page-title">{{ project.display_name }}</h1>
 
 {% if setup_pr %}

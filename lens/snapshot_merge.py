@@ -76,6 +76,70 @@ def format_change_actor(change: dict[str, Any]) -> str:
     return f"{who}, using {nice_via}"
 
 
+_EVENT_ACTIONS = {
+    "created": "created it",
+    "requested": "asked for it",
+    "owner": "set who owns it",
+    "support": "named who supports it",
+    "handover": "handed it over",
+    "reported": "reported it",
+    "deployed": "deployed it",
+    "approved": "approved it",
+    "answered": "answered the questions",
+    "converted": "turned the request into work",
+    "declined": "declined the request",
+    "fixed": "fixed it",
+    "closed": "closed it",
+    "commit": "committed",
+    "note": "added a note",
+    "change": "logged a change",
+}
+
+_SOURCE_LABELS = {
+    "ledger": "GroundWork record",
+    "git": "commit",
+    "note": "work log",
+    "change-log": "change log",
+    "approval": "sign-off",
+}
+
+
+def format_event_time(ts: str) -> str:
+    """'30 Nov 2026, 08:15 UTC'; the browser swaps in the viewer's local time."""
+    dt = parse_iso_dt(ts)
+    if dt is None:
+        return ts or ""
+    return f"{dt.day} {dt.strftime('%b %Y, %H:%M')} UTC"
+
+
+def _clean_name(value: Any) -> str:
+    """A display name, also from snapshots saved when a list was stored as "['Name']"."""
+    if isinstance(value, list):
+        return ", ".join(str(v) for v in value if str(v).strip())
+    text = str(value or "").strip()
+    if text.startswith("[") and text.endswith("]"):
+        text = ", ".join(p.strip().strip("'\"") for p in text[1:-1].split(",") if p.strip().strip("'\""))
+    return text
+
+
+def timeline_rows(events: list[dict[str, Any]], item_ids: set[str]) -> list[dict[str, Any]]:
+    """The events for one item, newest first, ready for the timeline: when, who, what."""
+    rows: list[dict[str, Any]] = []
+    for ev in events:
+        if not ev.get("item") or ev.get("item") not in item_ids:
+            continue
+        who = _clean_name(ev.get("who"))
+        typ = str(ev.get("type") or "event")
+        row = dict(ev, who=who)
+        row["actor_display"] = format_change_actor(row) if ev.get("via") and who else who
+        row["action"] = _EVENT_ACTIONS.get(typ, f"recorded “{typ.replace('-', ' ')}”" if typ != "event" else "recorded an update")
+        row["when"] = format_event_time(str(ev.get("at") or ""))
+        row["source_label"] = _SOURCE_LABELS.get(str(ev.get("source") or ""), str(ev.get("source") or ""))
+        rows.append(row)
+    rows.sort(key=lambda r: parse_iso_dt(str(r.get("at") or "")) or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+    return rows
+
+
 def merge_project_snapshots(
     project: dict[str, Any],
     main_snap_row: dict[str, Any] | None,
@@ -155,6 +219,7 @@ def merge_project_snapshots(
     building_list: list[dict[str, Any]] = []
     bugs_list: list[dict[str, Any]] = []
     shipped_list: list[dict[str, Any]] = []
+    finished_list: list[dict[str, Any]] = []
     your_requests_list: list[dict[str, Any]] = []
 
     for it in active_items:
@@ -231,6 +296,10 @@ def merge_project_snapshots(
         shipped_ts = it.get("shipped_at") or (it.get("last_activity") if it.get("stage") == "done" else "")
         if shipped_ts and days_since(shipped_ts, ref_now) <= 30:
             shipped_list.append(it)
+        elif it.get("kind") == "feature" and it.get("stage") == "done":
+            # Finished longer ago: still listed, so finished work never vanishes.
+            it["finished_rel"] = relative_time(shipped_ts, ref_now) if shipped_ts else ""
+            finished_list.append(it)
 
         # Being built (features/RFCs not done and not legacy)
         if it.get("kind") == "feature" and it.get("stage") != "done":
@@ -245,6 +314,7 @@ def merge_project_snapshots(
     building_list.sort(key=lambda it: it.get("last_activity") or "", reverse=True)  # newest first
     bugs_list.sort(key=lambda it: ({"critical": 0, "high": 1, "medium": 2, "low": 3}.get(it.get("severity", "medium"), 2), -(days_since(it.get("last_activity", ""), ref_now))))
     shipped_list.sort(key=lambda it: it.get("shipped_at") or it.get("last_activity") or "", reverse=True)
+    finished_list.sort(key=lambda it: it.get("shipped_at") or it.get("last_activity") or "", reverse=True)
 
     # Detect N1-N9 state
     gw_block = main_data.get("groundwork") or {"stage": "not-started", "stage_number": 0, "found": [], "missing": [], "next_steps": [], "unreadable": []}
@@ -267,6 +337,7 @@ def merge_project_snapshots(
         "building_list": building_list,
         "bugs_list": bugs_list,
         "shipped_list": shipped_list,
+        "finished_list": finished_list,
         "your_requests_list": your_requests_list,
         "legacy_items": legacy_items,
         "groundwork": gw_block,
@@ -280,5 +351,9 @@ def merge_project_snapshots(
             "approvals": len(approvals_list),
             "building": len(building_list),
             "bugs": len(bugs_list),
+            "shipped": len(shipped_list),
+            "finished": len(finished_list),
+            # Every finished feature, however long ago it was handed over.
+            "built": len(shipped_list) + len(finished_list),
         },
     }

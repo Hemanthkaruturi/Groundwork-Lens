@@ -40,6 +40,10 @@
         <strong>{{ c.counts.bugs }}</strong>
         <span>Open bugs</span>
       </a>
+      <a class="count-pill tone-done" href="/projects/{{ c.project.id }}#{{ 'shipped' if c.counts.shipped or not c.counts.finished else 'finished' }}">
+        <strong>{{ c.counts.built }}</strong>
+        <span>Built</span>
+      </a>
     </div>
   </div>
   {% endfor %}

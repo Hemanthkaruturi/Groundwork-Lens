@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from lens.config import LensConfig
+from engine import EXPORT_REVISION
 from lens.engine_runner import EngineError, get_export_paths, run_export
 from lens.hosts import adapter_for_host
 from lens.hosts.base import HostAdapter, HostError, PullRequestInfo, RateLimitError
@@ -314,10 +315,18 @@ class SyncWorker:
             # Re-export when a workspace sub-repo failed last time, even if the
             # main commit is unchanged: access may have been granted since.
             had_sub_errors = bool(latest_snap and (latest_snap.get("data") or {}).get("sub_repo_errors"))
+            # Snapshots made by older engine code are redone once, so fixes to
+            # the export show up without waiting for a new commit.
+            outdated_export = bool(
+                latest_snap
+                and latest_snap.get("has_groundwork", True)
+                and (latest_snap.get("data") or {}).get("export_revision", 0) != EXPORT_REVISION
+            )
             need_main_export = (
                 force
                 or latest_snap is None
                 or had_sub_errors
+                or outdated_export
                 or (remote_sha and latest_snap["commit_sha"] != remote_sha)
             )
 

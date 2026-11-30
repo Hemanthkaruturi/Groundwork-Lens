@@ -211,8 +211,67 @@ def save_approvals(repo: Path, data: dict[str, Any]) -> None:
     app_path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def normalize_ledger_time(value: Any) -> str:
+    """ISO 8601 UTC ("2026-10-10T08:35:35Z") from any ledger timestamp, or "" if unreadable.
+
+    The plugin writes ``time.strftime("%Y-%m-%dT%H:%M:%S%z")``, e.g. "2026-10-10T08:35:35+0000",
+    which neither browsers nor older Pythons parse.
+    """
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    clean = text[:-1] + "+00:00" if text.endswith("Z") else text
+    clean = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", clean)
+    try:
+        dt = datetime.fromisoformat(clean)
+    except ValueError:
+        return text
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _names(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(v).strip() for v in value if str(v).strip()]
+    text = str(value or "").strip()
+    return [text] if text else []
+
+
+def normalize_ledger_event(obj: dict[str, Any]) -> dict[str, Any]:
+    """One ledger line in the shape the export reads, whichever writer produced it.
+
+    Two shapes exist. Lens and older tools write ``{"at", "type", "item", "who"}`` where
+    ``who`` is the person who acted. The GroundWork plugin writes
+    ``{"ts", "event", "ref", "by", "who": [...]}`` where ``by`` acted and ``who`` lists
+    the people the event names (the new owner, the requester, ...).
+
+    The result always has ``at`` (ISO UTC), ``type``, ``item``, ``who`` (the actor, a
+    string) and ``subjects`` (people named by the event), plus the optional ``via``,
+    ``env``, ``version`` and ``text`` the plugin records.
+    """
+    if "by" in obj:
+        actor = ", ".join(_names(obj.get("by")))
+        subjects = _names(obj.get("who"))
+    else:
+        names = _names(obj.get("who"))
+        actor = ", ".join(names)
+        subjects = _names(obj.get("subjects"))
+    out: dict[str, Any] = {
+        "at": normalize_ledger_time(obj.get("at") or obj.get("ts") or obj.get("time")),
+        "type": str(obj.get("type") or obj.get("event") or "event"),
+        "item": str(obj.get("item") or obj.get("ref") or ""),
+        "who": actor,
+        "subjects": subjects,
+    }
+    for key in ("via", "env", "version", "text"):
+        if obj.get(key):
+            out[key] = str(obj[key])
+    return out
+
+
 def load_ledger(repo: Path) -> list[dict[str, Any]]:
-    """Load .groundwork/ledger.jsonl events."""
+    """Load .groundwork/ledger.jsonl events, normalised by ``normalize_ledger_event``."""
     ledger_path = repo / ".groundwork" / "ledger.jsonl"
     if not ledger_path.is_file():
         return []
@@ -224,7 +283,7 @@ def load_ledger(repo: Path) -> list[dict[str, Any]]:
         try:
             obj = json.loads(line)
             if isinstance(obj, dict):
-                events.append(obj)
+                events.append(normalize_ledger_event(obj))
         except json.JSONDecodeError:
             continue
     return events

@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ doc.title }} — Document Review{% endblock %}
+{% block crumb_extra %}<span aria-hidden="true">/</span><span class="crumb-current" aria-current="page">{{ doc.title }}</span>{% endblock %}
 {% block content %}
+<nav class="page-nav" aria-label="Page navigation"><a class="back-link" href="/projects/{{ project.id }}" data-back><span aria-hidden="true">&larr;</span> Back</a></nav>
 <div class="detail">
 <div class="detail-main">
 

@@ -169,7 +169,14 @@
       </div>
     </a>
   {% else %}
-    <div class="list-empty">No active features are currently in progress.</div>
+    <div class="list-empty">
+      {% if view.finished_list or view.shipped_list %}
+        Nothing is being built right now. All {{ view.counts.built }} {{ 'feature is' if view.counts.built == 1 else 'features are' }} finished: see
+        {% if view.shipped_list %}<a href="#shipped">Shipped recently</a>{% endif %}{% if view.shipped_list and view.finished_list %} and {% endif %}{% if view.finished_list %}<a href="#finished">Finished earlier</a>{% endif %}.
+      {% else %}
+        No active features are currently in progress.
+      {% endif %}
+    </div>
   {% endfor %}
   </div>
 </details>
@@ -205,7 +212,7 @@
   <summary><h2 id="shipped" class="section-head">Shipped recently <span class="section-count">{{ view.shipped_list | length }}</span></h2></summary>
   <div class="list" data-clamp="5">
   {% for s in view.shipped_list %}
-    <a class="list-row{% if loop.index > 5 %} is-extra{% endif %}" href="/projects/{{ project.id }}/item/{{ s.id | urlencode }}">
+    <a class="list-row{% if loop.index > 5 %} is-extra{% endif %}" href="/projects/{{ project.id }}/item/{{ s.id | urlencode }}?ref={{ s.source_ref | urlencode }}">
       <div class="row-main">
         <div class="row-title">{{ s.title }}</div>
         <div class="row-sub">{{ s.last_activity_rel }} <span class="mono-id">{{ s.id }}</span></div>
@@ -213,10 +220,33 @@
       <div class="row-side"><span class="badge badge-done">Done</span></div>
     </a>
   {% else %}
-    <div class="list-empty">Nothing shipped in the last 30 days.</div>
+    <div class="list-empty">
+      Nothing shipped in the last 30 days.
+      {% if view.finished_list %}
+        {{ view.finished_list | length }} {{ 'feature was' if view.finished_list | length == 1 else 'features were' }} finished before that: see <a href="#finished">Finished earlier</a>.
+      {% endif %}
+    </div>
   {% endfor %}
   </div>
 </details>
+
+<!-- FINISHED EARLIER (done more than 30 days ago) -->
+{% if view.finished_list %}
+<details class="section section-fold tone-done" data-fold="finished">
+  <summary><h2 id="finished" class="section-head">Finished earlier <span class="section-count">{{ view.finished_list | length }}</span></h2></summary>
+  <div class="list" data-clamp="5">
+  {% for s in view.finished_list %}
+    <a class="list-row{% if loop.index > 5 %} is-extra{% endif %}" href="/projects/{{ project.id }}/item/{{ s.id | urlencode }}?ref={{ s.source_ref | urlencode }}">
+      <div class="row-main">
+        <div class="row-title">{{ s.title }}</div>
+        <div class="row-sub">{% if s.finished_rel %}Finished {{ s.finished_rel }}{% else %}Finished{% endif %}{% if s.progress and s.progress.total %} · {{ s.progress.done }} of {{ s.progress.total }} steps done{% endif %} <span class="mono-id">{{ s.id }}</span></div>
+      </div>
+      <div class="row-side"><span class="badge badge-done">Done</span></div>
+    </a>
+  {% endfor %}
+  </div>
+</details>
+{% endif %}
 
 <!-- YOUR REQUESTS -->
 <details class="section section-fold tone-neutral" data-fold="requests" open>
@@ -293,6 +323,9 @@
     <a class="rail-stat tone-building {% if not view.counts.building %}is-zero{% endif %}" href="#building"><span class="dot"></span>Being built<span class="num">{{ view.counts.building }}</span></a>
     <a class="rail-stat tone-bug {% if not view.counts.bugs %}is-zero{% endif %}" href="#bugs"><span class="dot"></span>Open bugs<span class="num">{{ view.counts.bugs }}</span></a>
     <a class="rail-stat tone-done {% if not view.shipped_list %}is-zero{% endif %}" href="#shipped"><span class="dot"></span>Shipped recently<span class="num">{{ view.shipped_list | length }}</span></a>
+    {% if view.finished_list %}
+    <a class="rail-stat tone-done" href="#finished"><span class="dot"></span>Finished earlier<span class="num">{{ view.finished_list | length }}</span></a>
+    {% endif %}
   </nav>
 
   <div class="rail-meta">

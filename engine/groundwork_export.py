@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from engine import ENGINE_VERSION, SCHEMA_VERSION
+from engine import ENGINE_VERSION, EXPORT_REVISION, SCHEMA_VERSION
 from engine.groundwork_approve import awaits_approval, evaluate_document
 from engine.groundwork_check import is_legacy_spec, MANUAL_TASK_RE, parse_tasks_lines, run_check
 from engine.groundwork_common import (
@@ -16,6 +16,7 @@ from engine.groundwork_common import (
     load_approvals,
     load_config,
     load_ledger,
+    normalize_ledger_time,
     parse_project_people,
     resolve_person,
     split_front_matter,
@@ -194,8 +195,9 @@ def _enrich_people_aliases(
                 if isinstance(s, dict) and s.get("who"):
                     _add_alias_to_match(str(s["who"]))
     for ev in ledger:
-        if ev.get("who"):
-            _add_alias_to_match(str(ev["who"]))
+        for name in [ev.get("who"), *(ev.get("subjects") or [])]:
+            if name:
+                _add_alias_to_match(str(name))
     for c in commits:
         author = c.get("author", "")
         email = c.get("email", "")
@@ -205,6 +207,44 @@ def _enrich_people_aliases(
             _add_alias_to_match(email, author)
 
     return list(by_name.values())
+
+
+def _ledger_item_id(ref: str, id_prefix: str) -> str:
+    """The export item id a ledger ref points at.
+
+    The plugin records an RFC by its file stem ("RFC-0001-run-button"); the export
+    names the RFC item "RFC-0001". In a workspace, a sub-repo's ids carry its prefix.
+    """
+    m = re.match(r"^(RFC-\d+)-", ref)
+    if m:
+        ref = m.group(1)
+    if id_prefix and ref and not ref.startswith(id_prefix):
+        ref = f"{id_prefix}{ref}"
+    return ref
+
+
+_LEDGER_SUBJECT_LABELS = {
+    "owner": "Owner: {names}",
+    "requested": "Asked for by {names}",
+    "support": "Support: {names}",
+    "handover": "Handed over to {names}",
+    "reported": "Reported by {names}",
+}
+
+
+def _ledger_detail(ev: dict[str, Any], people: list[dict[str, Any]]) -> str:
+    """One plain sentence for what a ledger event recorded, beyond who did it."""
+    parts: list[str] = []
+    names = ", ".join(resolve_person(n, people) for n in ev.get("subjects") or [])
+    if names:
+        parts.append(_LEDGER_SUBJECT_LABELS.get(ev["type"], "{names}").format(names=names))
+    if ev.get("env") or ev.get("version"):
+        where = f"to {ev['env']}" if ev.get("env") else ""
+        ver = f"version {ev['version']}" if ev.get("version") else ""
+        parts.append(" ".join(p for p in ("Deployed", where, ver) if p))
+    if ev.get("text"):
+        parts.append(redact_lines(str(ev["text"])))
+    return ". ".join(parts)
 
 
 def _plain_state_for_docs_stale(docs: list[dict[str, Any]]) -> bool:
@@ -255,12 +295,15 @@ def _export_single_repo(
 
     for ev in ledger:
         ev_copy = {
-            "at": str(ev.get("at") or ""),
-            "type": str(ev.get("type") or "event"),
-            "item": str(ev.get("item") or ""),
-            "who": resolve_person(str(ev.get("who") or ""), people),
+            "at": ev["at"],
+            "type": ev["type"],
+            "item": _ledger_item_id(ev["item"], id_prefix),
+            "who": resolve_person(ev["who"], people),
             "source": "ledger",
         }
+        detail = _ledger_detail(ev, people)
+        if detail:
+            ev_copy["detail"] = detail
         if ev.get("via"):
             ev_copy["via"] = str(ev["via"])
         events.append(ev_copy)
@@ -955,11 +998,16 @@ def _export_single_repo(
                 }
             )
 
+    # One time format (ISO UTC) for every event, so the timeline sorts correctly
+    # and every browser can show it.
+    for e in events:
+        e["at"] = normalize_ledger_time(e.get("at"))
     events.sort(key=lambda e: e.get("at") or "", reverse=True)
 
     return {
         "schema_version": SCHEMA_VERSION,
         "engine_version": ENGINE_VERSION,
+        "export_revision": EXPORT_REVISION,
         "kind": "repo",
         "name": repo_name,
         "commit": short_sha,

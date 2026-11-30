@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | `schema_version` | string | Semantic version of this schema (`"1.0"`). |
 | `engine_version` | string | GroundWork engine version (`"0.1.30"`). |
+| `export_revision` | integer | Bumped when the export's output changes within one engine version; Lens re-exports snapshots with an older revision. |
 | `kind` | `"repo" \| "workspace"` | Whether the snapshot represents a single repo or a workspace parent + sub-repos. |
 | `name` | string | Project or workspace display name. |
 | `commit` | string | Short commit SHA of the exported ref. |
@@ -44,3 +45,4 @@
   people than are named.
 - `commits[]`: up to 20 linked commits `{hash, at, author, subject}`
 - `events[].source`: `"ledger" | "approval" | "change-log" | "note" | "git"`
+- `events[].at` is ISO 8601 UTC (`"2026-10-10T08:35:35Z"`). Ledger lines are read in both formats: Lens's `{at, type, item, who}` and the plugin's `{ts, event, ref, by, who: [...]}`, where `by` becomes `who` and the people the plugin lists in `who` are described in `detail` (for example `"Owner: Sam Ortiz"`).

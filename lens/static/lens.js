@@ -213,6 +213,23 @@
     clampLists[c].parentNode.insertBefore(more, clampLists[c].nextSibling);
   }
 
+  // Back buttons: return to the Lens page the person came from, keeping its
+  // scroll position; opened from a bookmark or another site, follow the link.
+  var backLinks = document.querySelectorAll("a[data-back]");
+  for (var b = 0; b < backLinks.length; b++) {
+    backLinks[b].addEventListener("click", function (ev) {
+      var cameFromLens = false;
+      try {
+        cameFromLens = !!document.referrer && new URL(document.referrer).origin === window.location.origin &&
+          document.referrer !== window.location.href;
+      } catch (e) { cameFromLens = false; }
+      if (cameFromLens && window.history.length > 1) {
+        ev.preventDefault();
+        window.history.back();
+      }
+    });
+  }
+
   // Format ISO timestamps in viewer's local timezone
   var timeEls = document.querySelectorAll("time[data-iso]");
   for (var i = 0; i < timeEls.length; i++) {
@@ -221,6 +238,14 @@
     var d = new Date(iso);
     if (!isNaN(d.getTime())) {
       timeEls[i].title = d.toLocaleString();
+      if (timeEls[i].getAttribute("data-format") === "datetime") {
+        try {
+          timeEls[i].textContent = d.toLocaleString(undefined, {
+            day: "numeric", month: "short", year: "numeric",
+            hour: "2-digit", minute: "2-digit"
+          });
+        } catch (e) { /* keep the server-rendered UTC text */ }
+      }
     }
   }
 })();

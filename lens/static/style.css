@@ -1848,6 +1848,18 @@ mark.marker-unresolved {
   color: var(--ink-soft);
 }
 
+.timeline-when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 2px;
+}
+
+.timeline-when time {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
 /* ---------- Divided rows ---------- */
 
 .divided > * {
@@ -1965,7 +1977,7 @@ details[open] > summary::before {
 
 .portfolio-counts {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 8px;
 }
 
@@ -2114,3 +2126,13 @@ details[open] > summary::before {
 .hidden {
   display: none !important;
 }
+
+/* Current page at the end of the top breadcrumb */
+.crumb-current {
+  color: var(--ink);
+  max-width: 40ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar-crumb { min-width: 0; }

@@ -3,7 +3,7 @@
 {% block main_class %}container-narrow{% endblock %}
 {% block content %}
 
-<a class="back-link" href="/projects/{{ project.id }}"><span aria-hidden="true">&larr;</span> Back to {{ project.display_name }}</a>
+<a class="back-link" href="/projects/{{ project.id }}" data-back><span aria-hidden="true">&larr;</span> Back to {{ project.display_name }}</a>
 
 <h1 class="page-title mb-md">{% if kind == 'feature' %}Ask for a feature{% else %}Report a bug{% endif %}</h1>
 

@@ -19,7 +19,7 @@ from lens.hosts.base import HostError
 from lens.hosts.github import GitHubAdapter, app_install_url, build_app_manifest, is_publicly_reachable
 from lens.hosts.gitlab import GitLabAdapter
 from lens.markdown_safe import render_markdown_safe
-from lens.snapshot_merge import format_change_actor, merge_project_snapshots, relative_time, user_aliases_set
+from lens.snapshot_merge import merge_project_snapshots, relative_time, timeline_rows, user_aliases_set
 from lens.store import LensStore, project_branch
 from lens.sync import SyncWorker
 from lens.writer import LensWriter, WriteError
@@ -849,11 +849,7 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
                     f"{proj['repo_full_name'].rsplit('/', 1)[0]}/{item['repo']}" if "/" in proj["repo_full_name"] else item["repo"]
                 )
                 d["host_url"] = adapter.get_web_file_url(repo_name, item.get("source_ref") or "main", d["path"])
-        timeline = [
-            dict(ev, actor_display=format_change_actor(ev) if ev.get("via") else ev.get("who", ""))
-            for ev in vm["events"]
-            if ev.get("item") in (item_id, item.get("rfc"), item.get("req_id"))
-        ]
+        timeline = timeline_rows(vm["events"], {i for i in (item_id, item.get("rfc"), item.get("req_id")) if i})
         err, info = _flash_from_query(req)
         return app.render(
             "item_detail.html",
@@ -878,11 +874,7 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
         bug = vm["all_items"].get(bug_id)
         if not bug:
             return Response("Bug not found", status=404, content_type="text/plain")
-        timeline = [
-            dict(ev, actor_display=format_change_actor(ev) if ev.get("via") else ev.get("who", ""))
-            for ev in vm["events"]
-            if ev.get("item") == bug_id
-        ]
+        timeline = timeline_rows(vm["events"], {bug_id})
         return app.render(
             "bug_detail.html",
             session=req.session,

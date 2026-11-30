@@ -1,0 +1,24 @@
+<div class="card">
+  <h2 class="card-title">Timeline</h2>
+  {% if item_timeline %}
+    <ol class="timeline">
+    {% for ev in item_timeline %}
+    <li class="timeline-event">
+      <div class="timeline-when meta-line">
+        {% if ev.at %}
+          <time datetime="{{ ev.at }}" data-iso="{{ ev.at }}" data-format="datetime">{{ ev.when }}</time>
+        {% else %}
+          <span>Date not recorded</span>
+        {% endif %}
+        <span aria-hidden="true">·</span> <span>{{ ev.source_label }}</span>
+      </div>
+      <div class="timeline-what"><strong>{{ ev.actor_display or 'Someone' }}</strong> {{ ev.action }}</div>
+      {% if ev.detail %}<div class="timeline-detail">{{ ev.detail }}</div>{% endif %}
+      {% if ev.hash %}<div class="mono-id">{{ ev.hash }}</div>{% endif %}
+    </li>
+    {% endfor %}
+    </ol>
+  {% else %}
+    <p class="meta-line">No timeline events recorded yet.</p>
+  {% endif %}
+</div>
