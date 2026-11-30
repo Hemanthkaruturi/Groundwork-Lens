@@ -108,15 +108,25 @@ def _append_change_note(body: str, note: str) -> str:
     return f"## Changes\n\n{note_line}\n"
 
 
-def awaits_approval(approval_state: str) -> bool:
-    """The one rule for "Ready for approval", shared by export, status and Lens.
+def awaits_approval(doc: dict[str, Any], item_stage: str = "") -> bool:
+    """Whether a document is waiting on a person's sign-off ("Ready for approval").
 
-    A document waits on a person only when its author asked for sign-off
-    (status in-review, or some sign-offs recorded) or it changed after it was
-    approved. A draft nobody asked to approve is not waiting on anyone, so
-    leftover documents of finished work are not counted.
+    The same rule as the GroundWork plugin's export. Waiting: some sign-offs given
+    but not all, or marked in-review (in-review), or edited after approval (stale).
+    A draft waits only when it is a gated document (RFC or spec), finished enough
+    that approve would accept it, and its work has not started building. Drafts of
+    plans, tasks, evals and handovers are never gated, and documents of work that
+    is built or done are leftovers, not requests for sign-off.
     """
-    return approval_state in ("in-review", "stale")
+    state = doc.get("approval")
+    if state in ("in-review", "stale"):
+        return True
+    return (
+        state == "draft"
+        and doc.get("type") in ("rfc", "spec")
+        and bool(doc.get("can_approve"))
+        and item_stage not in ("build", "handover", "done")
+    )
 
 
 def evaluate_document(
@@ -194,13 +204,12 @@ def evaluate_document(
         workspace_repo=workspace_repo,
     )
 
-    return {
+    result: dict[str, Any] = {
         "type": dtype,
         "path": rel_path,
         "title": str(meta.get("title") or Path(rel_path).stem),
         "author": resolve_person(str(meta.get("owner") or meta.get("requested_by") or ""), people),
         "approval": approval_state,
-        "awaiting_approval": awaits_approval(approval_state),
         "approvers": approvers,
         "signoffs_required": target,
         "signers": signer_ids,
@@ -213,6 +222,8 @@ def evaluate_document(
         "changes_since_approval": changes_since_approval,
         "meta": meta,
     }
+    result["awaiting_approval"] = awaits_approval(result)
+    return result
 
 
 def check_preflight(

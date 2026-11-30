@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from engine import ENGINE_VERSION, SCHEMA_VERSION
-from engine.groundwork_approve import evaluate_document
+from engine.groundwork_approve import awaits_approval, evaluate_document
 from engine.groundwork_check import is_legacy_spec, MANUAL_TASK_RE, parse_tasks_lines, run_check
 from engine.groundwork_common import (
+    PLACEHOLDER,
     FrontMatterError,
     extract_section,
     load_approvals,
@@ -214,6 +215,11 @@ def _export_single_repo(
     short_sha, _ = get_head_commit(repo)
     file_dates, commits = scan_git_history(repo)
     people = parse_project_people(repo)
+    if workspace_repo is not None:
+        # A workspace's repos usually list nobody themselves; the workspace's
+        # PROJECT.md names the people for all of them.
+        known = {p["name"].lower() for p in people}
+        people += [p for p in parse_project_people(workspace_repo) if p["name"].lower() not in known]
     approvals = load_approvals(repo)
     ledger = load_ledger(repo)
     people = _enrich_people_aliases(repo, people, approvals, ledger, commits)
@@ -337,6 +343,9 @@ def _export_single_repo(
                 tasks_list = parse_tasks_lines(tasks_body)
                 total_count = len(tasks_list)
                 done_count = sum(1 for t in tasks_list if t["state"] == "done")
+                # Until building starts, open tasks are a plan, not a person's
+                # to-do: only a named "Waiting on:" counts then.
+                building_started = any(t["state"] in ("done", "in_progress") for t in tasks_list)
                 for t in tasks_list:
                     if t["state"] in ("in_progress", "todo") and not current_task:
                         current_task = f"{t['id']} {t['title']}".strip()
@@ -350,7 +359,7 @@ def _export_single_repo(
                                     "inferred": False,
                                 }
                             )
-                        elif MANUAL_TASK_RE.search(f"{t['id']} {t['title']}"):
+                        elif building_started and MANUAL_TASK_RE.search(f"{t['id']} {t['title']}"):
                             waiting_on.append(
                                 {
                                     "person": owner or "Owner",
@@ -410,10 +419,15 @@ def _export_single_repo(
             handover_done = False
             if has_handover:
                 try:
-                    hm, _ = split_front_matter((spec_folder / "handover.md").read_text(encoding="utf-8"))
-                    # A handover.md means the work was handed over, with or
-                    # without front matter, unless it says it is still being written.
-                    handover_done = str(hm.get("status") or "").lower() not in ("draft", "in-progress", "in_progress")
+                    hm, hb = split_front_matter((spec_folder / "handover.md").read_text(encoding="utf-8"))
+                    # A handover.md means the work was handed over, with or without
+                    # front matter, unless it says it is still being written or is
+                    # still the blank template.
+                    handover_done = str(hm.get("status") or "").lower() not in (
+                        "draft",
+                        "in-progress",
+                        "in_progress",
+                    ) and not PLACEHOLDER.search(hb)
                 except FrontMatterError:
                     handover_done = True
 
@@ -456,7 +470,9 @@ def _export_single_repo(
                 if not any(d.get("approval") == "approved" for d in docs):
                     state_plain = "Being documented"
 
-            # Approval waiting entries
+            # Approval waiting entries. The item's stage decides whether a draft
+            # still waits, so recompute the flag now that the stage is known.
+            docs = [dict(d, awaiting_approval=awaits_approval(d, stage)) for d in docs]
             for d in docs:
                 if d.get("awaiting_approval"):
                     needs = d["still_needed"] if isinstance(d["still_needed"], list) else [f"{d['still_needed']} sign-off(s)"]

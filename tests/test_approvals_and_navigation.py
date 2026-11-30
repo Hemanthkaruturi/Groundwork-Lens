@@ -29,7 +29,8 @@ def _add_specs(repo: Path) -> None:
     _write(done / "plan.md", "---\ntitle: Finished plan\nowner: Maya Chen\n---\n\nPlan.\n")
     _write(done / "tasks.md", "---\ntitle: Finished tasks\nowner: Maya Chen\n---\n\n- [x] T1 do it\n")
     _write(done / "handover.md", "# Handover\n\nShipped.\n")
-    # 003 is in flight: the author asked for sign-off on the plan only.
+    # 003 is still being planned: its spec was never signed off (the status line
+    # is only a courtesy), and the author asked for sign-off on the plan.
     live = repo / "specs" / "003-live"
     _write(live / "spec.md", "---\ntitle: Live\nrfc: RFC-0003\nowner: Maya Chen\nstatus: approved\n---\n\n## Summary\nLive.\n")
     _write(live / "plan.md", "---\ntitle: Live plan\nowner: Maya Chen\nstatus: in-review\n---\n\nPlan.\n")
@@ -44,7 +45,7 @@ class TestReadyForApproval(unittest.TestCase):
 
             snap = export_repo(repo)
             waiting = [a["document"] for a in snap["approvals_waiting"]]
-            self.assertEqual(waiting, ["specs/003-live/plan.md"])
+            self.assertEqual(waiting, ["specs/003-live/spec.md", "specs/003-live/plan.md"])
 
             by_id = {it["id"]: it for it in snap["items"]}
             self.assertEqual(by_id["002-finished"]["stage"], "done")
@@ -56,6 +57,24 @@ class TestReadyForApproval(unittest.TestCase):
             self.assertIn("Ready for approval:", text)
             self.assertIn("specs/003-live/plan.md", text)
             self.assertNotIn("specs/002-finished/plan.md", text)
+
+    def test_finished_draft_rfc_and_spec_wait_for_their_first_approval(self) -> None:
+        # The plugin never writes "in-review" on a new document: a finished RFC
+        # waiting for its first /approve is a draft, and must still be listed.
+        with tempfile.TemporaryDirectory() as td:
+            repo = create_minimal_gw_repo(Path(td) / "r")
+            _write(
+                repo / "DECISIONS" / "RFC-0009-new.md",
+                "---\nid: RFC-0009\ntitle: New idea\nowner: Maya Chen\nstatus: draft\n---\n\n## 1. Summary\nNew.\n",
+            )
+            _write(
+                repo / "DECISIONS" / "RFC-0010-unfinished.md",
+                "---\nid: RFC-0010\ntitle: Unfinished\nowner: Maya Chen\nstatus: draft\n---\n\n## 1. Summary\n[TODO] write it\n",
+            )
+            commit_all(repo, "rfcs")
+            waiting = [a["document"] for a in export_repo(repo)["approvals_waiting"]]
+            self.assertIn("DECISIONS/RFC-0009-new.md", waiting)
+            self.assertNotIn("DECISIONS/RFC-0010-unfinished.md", waiting)
 
     def test_handover_still_being_written_is_not_done(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -112,7 +131,7 @@ class TestProjectPageNavigation(LocalProjectCase):
         self.assertEqual(status, 200)
         html = body.decode("utf-8")
         self.assertIn('class="back-link" href="/portfolio"', html)
-        self.assertRegex(html, r'id="approvals" class="section-head">Ready for approval <span class="section-count">1</span>')
+        self.assertRegex(html, r'id="approvals" class="section-head">Ready for approval <span class="section-count">2</span>')
         self.assertNotIn(">Draft<", html)
         for fold in ("waiting", "approvals", "building", "bugs", "shipped", "requests"):
             self.assertIn(f'data-fold="{fold}" open', html)

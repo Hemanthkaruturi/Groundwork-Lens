@@ -239,6 +239,31 @@ def append_ledger(repo: Path, event: dict[str, Any]) -> None:
         fh.write(json.dumps(event, separators=(",", ":")) + "\n")
 
 
+PLACEHOLDER = re.compile(r"\[TODO\b|\[NEEDS CLARIFICATION", re.IGNORECASE)
+
+
+def _contact_aliases(contact: str) -> list[str]:
+    """Identities in a contact cell: 'a@x.com · GitHub `alice`' -> ['a@x.com', 'alice'].
+
+    Emails and `code`-quoted handles are always taken; any other piece is taken
+    whole only when it is a single word (a bare handle), so labels such as
+    "GitHub" or "chat" are never mistaken for a person's identity.
+    """
+    out: list[str] = []
+    for piece in re.split(r"[,;/·]+", contact or ""):
+        piece = piece.strip()
+        if not piece:
+            continue
+        found = re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", piece) + re.findall(r"`@?([^`\s]+)`", piece)
+        if not found and re.fullmatch(r"@?[\w.+-]+", piece):
+            found = [piece]
+        for f in found:
+            f = f.lstrip("@")
+            if f and f not in out:
+                out.append(f)
+    return out
+
+
 def parse_project_people(repo: Path) -> list[dict[str, Any]]:
     """Parse PROJECT.md 'Who works on what' table and build alias sets."""
     proj_path = repo / "PROJECT.md"
@@ -267,17 +292,23 @@ def parse_project_people(repo: Path) -> list[dict[str, Any]]:
                 continue
             if all(re.fullmatch(r":?-{2,}:?", c.replace(" ", "")) for c in cells if c):
                 continue
-            row = {header_cols[i]: cells[i] if i < len(cells) else "" for i in range(len(header_cols))}
-            name = row.get("name", "").strip()
+            if any(PLACEHOLDER.search(c) for c in cells):
+                continue
+
+            def cell(*keys: str, _cells: list[str] = cells) -> str:
+                # GroundWork's template says "Person" and "Contact (email / chat handle)";
+                # older tables say "Name" and "Contact".
+                for i, h in enumerate(header_cols):
+                    if any(k in h for k in keys) and i < len(_cells):
+                        return _cells[i].strip()
+                return ""
+
+            name = cell("person", "name")
             if not name:
                 continue
-            role = row.get("role", "").strip()
-            contact = row.get("contact", "").strip()
-            aliases: list[str] = []
-            for token in re.split(r"[,;/]+", contact):
-                t = token.strip()
-                if t and t not in aliases:
-                    aliases.append(t)
+            role = cell("role")
+            contact = cell("contact")
+            aliases = _contact_aliases(contact)
             if name not in aliases:
                 aliases.append(name)
             first_contact = aliases[0] if aliases else ""

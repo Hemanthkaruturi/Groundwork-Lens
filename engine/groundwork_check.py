@@ -15,8 +15,11 @@ from engine.groundwork_common import (
     split_front_matter,
 )
 
+# Tasks only a person can do. The T900-T903 verification steps are not listed by
+# id: running `verify`, mapping FRs and refreshing docs is agent work, and T902
+# ("run by hand") already matches by its wording. Same rule as the plugin.
 MANUAL_TASK_RE = re.compile(
-    r"\b(?:T90\d|by hand|manual(?:ly)?|go-live|sign-?off|browser look|buy a plan|credentials)\b",
+    r"\b(?:by hand|manual(?:ly)?|go-live|sign-?off|browser look|buy a plan|credentials)\b",
     re.IGNORECASE,
 )
 
