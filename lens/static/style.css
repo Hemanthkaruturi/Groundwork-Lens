@@ -893,6 +893,20 @@ a.list-row:hover {
   font-weight: 500;
 }
 
+/* "Next:" line: the one step that moves the item on. It wraps, unlike other sub-lines. */
+.row-sub.row-next {
+  color: var(--ink-soft);
+  white-space: normal;
+}
+
+.next-label {
+  font-weight: 600;
+}
+
+.card-next p {
+  margin: 0;
+}
+
 .row-sub .mono-id {
   margin-left: 8px;
   color: var(--faint);

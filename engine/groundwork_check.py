@@ -24,6 +24,10 @@ MANUAL_TASK_RE = re.compile(
 )
 
 
+# A checkbox line that shows other checkboxes is the legend, not a task.
+_LEGEND_RE = re.compile(r"\[[ xX~]\]")
+
+
 def parse_tasks_lines(tasks_text: str) -> list[dict[str, Any]]:
     """Parse tasks.md checklist items and optional Waiting on / Done when sub-lines."""
     tasks: list[dict[str, Any]] = []
@@ -31,6 +35,8 @@ def parse_tasks_lines(tasks_text: str) -> list[dict[str, Any]]:
 
     for raw in (tasks_text or "").replace("\r\n", "\n").splitlines():
         m = re.match(r"^\s*-\s*\[([ xX~])\]\s*(.+)$", raw)
+        if m and _LEGEND_RE.search(m.group(2)):
+            continue  # a legend such as "- [ ] not started · [~] in progress · [x] done"
         if m:
             if current is not None:
                 tasks.append(current)

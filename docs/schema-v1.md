@@ -24,14 +24,23 @@
 
 ## Item rules
 
-- `kind`: `"rfc" | "feature" | "bug" | "request"`
+- `kind`: `"rfc" | "feature" | "bug" | "request" | "contract"`
 - `request_kind` (when `kind == "request"`): `"feature" | "bug"`
 - `stage`:
   - Features: `rfc`, `spec`, `plan`, `tasks`, `evals`, `build`, `handover`, `done`
   - Bugs: `open`, `diagnosed`, `fixed`, `closed`
   - Requests: `new`, `questions`, `interviewing`, `converted`, `declined`
+  - Contracts: `contract` (where it stands is in its one document's `approval`)
 - `approval` (on `documents[]`): `missing`, `draft`, `in-review`, `approved`, `stale`
 - `documents[]`: `{type, path, title, approval, approvers[], signers[], signed[{who, when, via?}], still_needed[], can_approve, preflight_reason, blocking_rfc?, body_hash, changes_since_approval[]}`
 - `waiting_on[]`: `{person, task, what, inferred}`
+- `next_action` (optional): one plain sentence saying what moves the item on, such as
+  "Write the handover: specs/001-x/handover.md." Empty when nothing is left to do. Older
+  snapshots have no such field.
+- Contracts (`kind == "contract"`, from `CONTRACTS/*.md` with GroundWork front matter):
+  `provider`, `consumers[]`, `version`, `reviewers[]` (people named as `provider_reviewer` /
+  `consumer_reviewers`). The contract's document has `type: "contract"`; its `still_needed`
+  names reviewers who have not signed, plus "N more sign-off(s)" when the count needs more
+  people than are named.
 - `commits[]`: up to 20 linked commits `{hash, at, author, subject}`
 - `events[].source`: `"ledger" | "approval" | "change-log" | "note" | "git"`

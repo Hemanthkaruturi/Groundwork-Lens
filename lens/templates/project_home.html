@@ -148,6 +148,9 @@
           {{ it.state_plain }}{% if it.idle_notice %} · {{ it.idle_notice }}{% endif %}
           <span class="mono-id">{{ it.id }}</span>
         </div>
+        {% if it.next_action %}
+        <div class="row-sub row-next"><span class="next-label">Next:</span> {{ it.next_action }}</div>
+        {% endif %}
         {% if it.last_note %}
         <div class="row-sub">Last note {{ it.last_note_rel }}: {{ it.last_note.text }}</div>
         {% endif %}
@@ -183,6 +186,9 @@
           {{ b.state_plain }}{% if b.owner %} · Owner <span class="who">{{ b.owner }}</span>{% endif %}{% if b.reported_by %} · Reported by {{ b.reported_by }}{% endif %}
           <span class="mono-id">{{ b.id }}</span>
         </div>
+        {% if b.next_action %}
+        <div class="row-sub row-next"><span class="next-label">Next:</span> {{ b.next_action }}</div>
+        {% endif %}
       </div>
       <div class="row-side">
         <span class="badge {% if b.severity in ('high', 'critical') %}badge-reapprove{% endif %}">{{ b.severity }}</span>
@@ -261,6 +267,9 @@
       <div class="row-main">
         <div class="row-title">{{ lg.title }}</div>
         <div class="row-sub"><span class="mono-id">{{ lg.id }}</span></div>
+        {% if lg.next_action %}
+        <div class="row-sub row-next"><span class="next-label">Next:</span> {{ lg.next_action }}</div>
+        {% endif %}
       </div>
       <div class="row-side"><span class="badge">{{ lg.state_plain }}</span></div>
     </a>

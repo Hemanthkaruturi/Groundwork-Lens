@@ -21,10 +21,32 @@ from engine.groundwork_common import (
     split_front_matter,
     utc_now_iso,
 )
+from engine import groundwork_next as NEXT
 from engine.groundwork_doctor import run_doctor
 from engine.groundwork_git import get_head_commit, last_commit_date_for_paths, link_commits, scan_git_history
 from engine.groundwork_requests import parse_request_questions
 from engine.groundwork_secrets import redact_lines
+
+
+# Front-matter fields that make a file in CONTRACTS/ a GroundWork contract; a
+# contract written by hand before GroundWork has none and is left alone.
+CONTRACT_FIELDS = ("id", "title", "provider", "consumers", "version", "status", "signoffs_required")
+
+
+def split_front_matter_safe(path: Path) -> tuple[dict[str, Any], str]:
+    """(front matter, body) of a file, or ({}, text) when its front matter cannot be read."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    try:
+        return split_front_matter(text)
+    except FrontMatterError:
+        return {}, text
+
+
+def _as_list(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(v).strip() for v in value if str(v).strip()]
+    text = str(value or "").strip().strip("[]")
+    return [v.strip() for v in text.split(",") if v.strip()]
 
 EXPORT_PATHS = [
     "DECISIONS/",
@@ -539,6 +561,24 @@ def _export_single_repo(
                 if ev.get("type") == "deployed" and ev.get("item") in (item_id, slug, rfc_ref):
                     shipped_at = str(ev.get("at") or shipped_at)
 
+            unfilled = [
+                n
+                for n in ("spec.md", "plan.md", "tasks.md", "evals.md")
+                if (spec_folder / n).is_file()
+                and PLACEHOLDER.search(split_front_matter_safe(spec_folder / n)[1])
+            ]
+            next_action = NEXT.feature(
+                folder=folder_prefix,
+                lineage=NEXT.lineage(spec_meta),
+                stage=stage,
+                docs=docs,
+                tasks=tasks_list,
+                waiting_on=waiting_on,
+                unfilled=unfilled,
+                missing=[n for n in ("plan.md", "tasks.md", "evals.md") if not (spec_folder / n).is_file()],
+                handover="done" if handover_done else ("unfinished" if has_handover else "none"),
+            )
+
             item_obj: dict[str, Any] = {
                 "id": item_id,
                 "kind": "feature",
@@ -557,6 +597,7 @@ def _export_single_repo(
                 "progress": {"done": done_count, "total": total_count, "current": current_task},
                 "tasks": tasks_list,
                 "waiting_on": waiting_on,
+                "next_action": next_action,
                 "last_note": last_note,
                 "summary": summary_txt,
                 "done_means": done_means_txt,
@@ -636,6 +677,7 @@ def _export_single_repo(
                 "done_means": rfc_info["done_means"],
                 "blocked_by": [],
                 "waiting_on": [],
+                "next_action": NEXT.rfc(doc=doc, has_spec=False),
                 "documents": [doc],
                 "commits": rfc_info["commits"],
                 "changes": [],
@@ -705,8 +747,112 @@ def _export_single_repo(
                     "where": where_when,
                     "last_activity": last_commit_date_for_paths(file_dates, [rel]),
                     "waiting_on": waiting_bug,
+                    "next_action": NEXT.bug(stage=bug_stage, reported_by=reported_by, owner=owner),
                     "documents": [],
                     "commits": linked_commits,
+                    "changes": [],
+                    "source_ref": source_ref,
+                }
+            )
+
+    # Export contracts (CONTRACTS/*.md): the workspace's, or a standalone repo's own
+    contracts_dir = repo / "CONTRACTS"
+    if contracts_dir.is_dir():
+        for cp in sorted(contracts_dir.glob("*.md")):
+            rel = cp.relative_to(repo).as_posix()
+            meta, body = split_front_matter_safe(cp)
+            if not any(f in meta for f in CONTRACT_FIELDS):
+                continue
+            doc = {
+                k: v
+                for k, v in evaluate_document(
+                    repo, rel, approvals_data=approvals, people=people, workspace_repo=workspace_repo
+                ).items()
+                if k != "meta"
+            }
+            named: list[str] = []
+            for who in [str(meta.get("provider_reviewer") or "").strip(), *_as_list(meta.get("consumer_reviewers"))]:
+                if who and resolve_person(who, people) not in named:
+                    named.append(resolve_person(who, people))
+            missing_roles = [
+                role
+                for role, present in (
+                    ("provider_reviewer", bool(str(meta.get("provider_reviewer") or "").strip())),
+                    ("consumer_reviewers", bool(_as_list(meta.get("consumer_reviewers")))),
+                )
+                if not present
+            ]
+            signers = list(dict.fromkeys(resolve_person(w, people) for w in doc["signers"]))
+            needed = max(int(doc.get("signoffs_required") or 2), 2)
+            unsigned = [n for n in named if n not in signers]
+            remaining = 0 if doc["approval"] == "approved" else max(0, needed - len(signers))
+            extra = remaining - len(unsigned)
+            doc["still_needed"] = (
+                [] if not remaining else unsigned[:remaining] + ([f"{extra} more sign-off(s)"] if extra > 0 else [])
+            )
+            doc["awaiting_approval"] = awaits_approval(doc, "contract")
+            unfilled = bool(PLACEHOLDER.search(body))
+            if doc["approval"] == "approved":
+                state_plain = "Signed off"
+            elif doc["approval"] == "stale":
+                state_plain = "Changed after sign-off, needs re-approval"
+            elif unfilled:
+                state_plain = "Being written"
+            else:
+                state_plain = f"Waiting for sign-off ({len(signers)} of {needed})"
+            if doc["awaiting_approval"]:
+                approvals_waiting.append(
+                    {
+                        "document": f"{repo_name}/{rel}" if id_prefix else rel,
+                        "state": doc["approval"],
+                        "needs": doc["still_needed"],
+                    }
+                )
+            for sig in doc.get("signed", []):
+                if sig.get("when"):
+                    events.append(
+                        {
+                            "at": sig["when"],
+                            "type": "approved",
+                            "item": rel,
+                            "who": resolve_person(sig["who"], people),
+                            "source": "approval",
+                        }
+                    )
+            items.append(
+                {
+                    "id": f"{id_prefix}contracts/{cp.stem}",
+                    "kind": "contract",
+                    "repo": repo_name,
+                    "title": str(meta.get("title") or cp.stem),
+                    "rfc": "",
+                    "from_request": "",
+                    "stage": "contract",
+                    "state": f"contract — {doc['approval']}",
+                    "state_plain": state_plain,
+                    "legacy": False,
+                    "owner": named[0] if named else resolve_person(str(meta.get("author") or ""), people),
+                    "requested_by": "",
+                    "provider": str(meta.get("provider") or ""),
+                    "consumers": _as_list(meta.get("consumers")),
+                    "version": str(meta.get("version") or ""),
+                    "reviewers": named,
+                    "last_activity": last_commit_date_for_paths(file_dates, [rel]),
+                    "summary": redact_lines(extract_section(body, r"^(?:1\.?\s*)?provider and consumers\b")),
+                    "done_means": "",
+                    "blocked_by": [],
+                    "waiting_on": [],
+                    "next_action": NEXT.contract(
+                        doc=doc,
+                        unfilled=unfilled,
+                        reviewers=named,
+                        missing_roles=missing_roles,
+                        unsigned=unsigned,
+                        needed=needed,
+                        signed=len(signers),
+                    ),
+                    "documents": [doc],
+                    "commits": link_commits(commits, [rel], [cp.stem]),
                     "changes": [],
                     "source_ref": source_ref,
                 }
@@ -882,6 +1028,15 @@ def _merge_people(all_people_lists: list[list[dict[str, Any]]]) -> list[dict[str
     return list(merged.values())
 
 
+def _settle_rfc_next_actions(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """An approved RFC has nothing left to do once a spec anywhere in the export cites it."""
+    cited = {str(it.get("rfc") or "") for it in snapshot["items"] if it.get("kind") == "feature"}
+    for it in snapshot["items"]:
+        if it.get("kind") == "rfc":
+            it["next_action"] = NEXT.rfc(doc=it["documents"][0], has_spec=it["rfc"] in cited)
+    return snapshot
+
+
 def export_repo(
     repo_path: Path | str,
     source_ref: str = "main",
@@ -894,7 +1049,7 @@ def export_repo(
     ws_name = str(cfg.get("name") or repo.name)
 
     if not is_workspace:
-        return _export_single_repo(repo, ws_name, source_ref=source_ref)
+        return _settle_rfc_next_actions(_export_single_repo(repo, ws_name, source_ref=source_ref))
 
     ws_export = _export_single_repo(repo, ws_name, source_ref=source_ref)
     ws_export["kind"] = "workspace"
@@ -960,4 +1115,4 @@ def export_repo(
     }
     ws_export["sub_repo_groundwork"] = sub_gw
     ws_export["sub_repo_errors"] = sub_err
-    return ws_export
+    return _settle_rfc_next_actions(ws_export)

@@ -32,6 +32,8 @@ def doc_type_from_path(rel_path: str) -> str:
         return "rfc"
     if p.startswith("DECISIONS/ADR-"):
         return "adr"
+    if p.startswith("CONTRACTS/"):
+        return "contract"
     if p.startswith("bugs/"):
         return "bug"
     if p.startswith("requests/"):
@@ -113,7 +115,7 @@ def awaits_approval(doc: dict[str, Any], item_stage: str = "") -> bool:
 
     The same rule as the GroundWork plugin's export. Waiting: some sign-offs given
     but not all, or marked in-review (in-review), or edited after approval (stale).
-    A draft waits only when it is a gated document (RFC or spec), finished enough
+    A draft waits only when it is a gated document (RFC, spec or contract), finished enough
     that approve would accept it, and its work has not started building. Drafts of
     plans, tasks, evals and handovers are never gated, and documents of work that
     is built or done are leftovers, not requests for sign-off.
@@ -123,7 +125,7 @@ def awaits_approval(doc: dict[str, Any], item_stage: str = "") -> bool:
         return True
     return (
         state == "draft"
-        and doc.get("type") in ("rfc", "spec")
+        and doc.get("type") in ("rfc", "spec", "contract")
         and bool(doc.get("can_approve"))
         and item_stage not in ("build", "handover", "done")
     )
