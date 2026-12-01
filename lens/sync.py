@@ -18,24 +18,34 @@ from lens.config import LensConfig
 from engine import EXPORT_REVISION
 from lens.engine_runner import EngineError, get_export_paths, run_export
 from lens.hosts import adapter_for_host
-from lens.hosts.base import HostAdapter, HostError, PullRequestInfo, RateLimitError
+from lens.hosts.base import HostAdapter, HostError, PullRequestInfo, redact_secrets, RateLimitError
 from lens.store import LensStore
+from lens.tokens import fresh_session_token
 
 
 def _run_git(cwd: Path, args: list[str], timeout: int = 60) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_CONFIG_NOSYSTEM"] = "1"
-    return subprocess.run(
-        ["git", "-c", "core.hooksPath=/dev/null", *args],
-        cwd=str(cwd),
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
+    try:
+        res = subprocess.run(
+            ["git", "-c", "core.hooksPath=/dev/null", *args],
+            cwd=str(cwd),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        # The default message repeats the whole command line, which holds the
+        # authenticated clone URL. Report the git step only.
+        step = args[0] if args else ""
+        return subprocess.CompletedProcess(args, 124, "", f"git {step} took longer than {timeout} seconds")
+    res.stderr = redact_secrets(res.stderr)
+    res.stdout = redact_secrets(res.stdout)
+    return res
 
 
 def _touches_groundwork_paths(changed_files: list[str], export_paths: list[str]) -> bool:
@@ -258,11 +268,30 @@ class SyncWorker:
                 and host.get("sign_in_mode") == "A"
                 and not host.get("service_token")
             )
-            if needs_user_token and not user_token:
-                user_token = self.store.get_follower_token_for_project(host["id"], project_id)
+            # Each candidate is a zero-argument function returning a token, so
+            # follower tokens are only renewed when they are actually tried.
+            candidates: list[Any] = [lambda: user_token]
+            borrowing = needs_user_token and not user_token
+            if borrowing:
+                public_url = str(self.config.get("public_url") or "")
+                candidates = [
+                    (lambda sid=sid: fresh_session_token(self.store, sid, public_url))
+                    for sid in self.store.get_follower_sessions_for_project(host["id"], project_id)
+                ] or [lambda: ""]
 
             try:
-                repo_info = adapter.get_repo_info(proj["repo_full_name"], user_token=user_token)
+                # A follower's token can stop working (signed out on GitLab,
+                # access removed): fall through to the next follower.
+                for i, get_token in enumerate(candidates):
+                    user_token = get_token()
+                    try:
+                        repo_info = adapter.get_repo_info(proj["repo_full_name"], user_token=user_token)
+                        break
+                    except RateLimitError:
+                        raise
+                    except HostError:
+                        if i == len(candidates) - 1:
+                            raise
             except RateLimitError as exc:
                 self.store.update_project_sync(
                     project_id, "rate_limited", str(exc), rate_limited_until=exc.reset_at
@@ -270,7 +299,12 @@ class SyncWorker:
                 return None
             except HostError as exc:
                 msg = str(exc)
-                if needs_user_token and not user_token:
+                if borrowing and user_token:
+                    msg += (
+                        ". The GitLab sign-ins Lens borrows for background sync no longer work. "
+                        "Sign in again and click Refresh now, or add a GitLab service token in Setup."
+                    )
+                elif borrowing:
                     msg += (
                         ". Background sync needs a GitLab service token, or someone who follows this "
                         "project to be signed in. Add a token in Setup, or sign in and click Refresh now."
