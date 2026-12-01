@@ -172,6 +172,7 @@ Full list: [Configuration Reference](docs/configuration.md).
 - [Sign-in Modes (A, B, C)](docs/sign-in-modes.md)
 - [Reverse Proxy (Caddy, nginx, Traefik)](docs/reverse-proxy.md), with examples in [`deploy/`](deploy/) (Docker Compose and Kubernetes too)
 - [Backup & Upgrade](docs/backup-and-upgrade.md)
+- [Customizing Lens and Taking Upstream Updates](docs/customizing-and-upgrading.md): change your own copy (SSO, Jira, Confluence, branding) and still get every upstream fix
 - [Troubleshooting](docs/troubleshooting.md)
 - [Configuration Reference](docs/configuration.md)
 - [Export Schema v1.0](docs/schema-v1.md): the contract between the GroundWork engine and Lens

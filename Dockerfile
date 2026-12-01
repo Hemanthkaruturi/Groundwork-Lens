@@ -21,6 +21,7 @@ RUN pip install --no-cache-dir -r /app/requirements.txt Pillow>=10.0
 
 COPY engine /app/engine
 COPY lens /app/lens
+COPY lens_custom /app/lens_custom
 COPY pyproject.toml LICENSE README.md /app/
 
 RUN chown -R lens:lens /app

@@ -14,6 +14,7 @@ from engine import ENGINE_VERSION
 from lens import LENS_VERSION
 from lens.config import LensConfig
 from lens.demo import ensure_demo_project
+from lens.extensions import load_extensions
 from lens.hosts import adapter_for_host
 from lens.hosts.base import HostError, redact_secrets
 from lens.hosts.github import GitHubAdapter, app_install_url, build_app_manifest, is_publicly_reachable
@@ -39,6 +40,7 @@ class LensContext:
         self.sync_worker = SyncWorker(self.store, self.config)
         self.writer = LensWriter(self.store, self.sync_worker)
         self.setup_code = self.config.ensure_setup_code()
+        self.extensions: list[str] = []
         if start_worker:
             self.sync_worker.start()
 
@@ -1274,6 +1276,7 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
         diag = {
             "lens_version": LENS_VERSION,
             "engine_version": ENGINE_VERSION,
+            "extensions": ctx.extensions,
             "hosts": [{"kind": r["host"]["kind"], "mode": r["host"]["sign_in_mode"], "ok": r["health"].ok, "warnings": r["health"].warnings} for r in host_results],
             "projects": [{"name": p["display_name"], "status": p["last_sync_status"], "error": p["last_sync_error"]} for p in projects],
         }
@@ -1375,4 +1378,5 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
                 ctx.sync_worker.sync_project(p["id"], force=True)
         return app.json({"ok": True})
 
+    ctx.extensions = load_extensions(app, ctx)
     return app
