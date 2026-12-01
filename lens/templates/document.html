@@ -1,6 +1,26 @@
 {% extends "base.html" %}
 {% block title %}{{ doc.title }} — Document Review{% endblock %}
 {% block crumb_extra %}<span aria-hidden="true">/</span><span class="crumb-current" aria-current="page">{{ doc.title }}</span>{% endblock %}
+{% macro doc_target_fields() %}
+    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
+    <input type="hidden" name="path" value="{{ doc.path }}">
+    <input type="hidden" name="repo" value="{{ repo_override }}">
+    <input type="hidden" name="ref" value="{{ target_ref }}">
+    <input type="hidden" name="pr" value="{{ pr_number }}">
+{% endmacro %}
+{% macro change_note_field(id) %}
+    {% if doc.approval == 'approved' and doc.type == 'spec' %}
+    <div class="form-group">
+      <label class="field-label" for="{{ id }}">What changed and why?</label>
+      <input id="{{ id }}" name="change_note" type="text" required placeholder="Short explanation for ## Changes">
+    </div>
+    {% else %}
+    <div class="form-group">
+      <label class="field-label" for="{{ id }}">Change note (optional)</label>
+      <input id="{{ id }}" name="change_note" type="text" placeholder="Optional note">
+    </div>
+    {% endif %}
+{% endmacro %}
 {% block content %}
 <nav class="page-nav" aria-label="Page navigation"><a class="back-link" href="/projects/{{ project.id }}" data-back><span aria-hidden="true">&larr;</span> Back</a></nav>
 <div class="detail">
@@ -79,7 +99,7 @@
       {% endif %}
 
       {% if user_can_edit %}
-        <a class="btn btn-secondary" href="#doc-editor">Edit</a>
+        <a class="btn btn-secondary" href="#doc-editor" data-rich-edit-start>Edit</a>
       {% endif %}
     {% endif %}
     <a class="btn btn-ghost" href="{{ doc.web_url }}" target="_blank" rel="noopener noreferrer">Open on host</a>
@@ -108,15 +128,69 @@
 </div>
 {% endif %}
 
-<!-- Folded-corner Document Reader -->
-<article class="doc-reader-page md-body">
+{% set rich_edit = user_can_edit and session.sign_in_mode != 'C' %}
+{% if rich_edit %}
+<!-- In-page editor toolbar (shown by lens.js when Edit is clicked) -->
+<div class="rich-toolbar hidden" data-rich-toolbar role="toolbar" aria-label="Formatting">
+  <div class="rich-tool-group">
+    <button type="button" class="rich-tool" data-cmd="p" title="Normal text">Text</button>
+    <button type="button" class="rich-tool" data-cmd="h2" title="Heading">H2</button>
+    <button type="button" class="rich-tool" data-cmd="h3" title="Subheading">H3</button>
+  </div>
+  <div class="rich-tool-group">
+    <button type="button" class="rich-tool" data-cmd="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
+    <button type="button" class="rich-tool" data-cmd="italic" title="Italic (Ctrl+I)"><em>I</em></button>
+    <button type="button" class="rich-tool rich-tool-mono" data-cmd="code" title="Inline code">&lt;/&gt;</button>
+    <button type="button" class="rich-tool" data-cmd="link" title="Link (Ctrl+K)">Link</button>
+  </div>
+  <div class="rich-tool-group">
+    <button type="button" class="rich-tool" data-cmd="ul" title="Bulleted list">&bull; List</button>
+    <button type="button" class="rich-tool" data-cmd="ol" title="Numbered list">1. List</button>
+    <button type="button" class="rich-tool" data-cmd="quote" title="Quote">Quote</button>
+    <button type="button" class="rich-tool" data-cmd="pre" title="Code block">Code block</button>
+  </div>
+  <div class="rich-tool-group">
+    <button type="button" class="rich-tool" data-cmd="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button type="button" class="rich-tool" data-cmd="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+  </div>
+</div>
+{% endif %}
+
+<!-- Folded-corner Document Reader (becomes editable in place) -->
+<article class="doc-reader-page md-body" id="doc-reader"
+  {% if rich_edit %}data-rich-doc data-block-lines="{{ block_lines | tojson | forceescape }}"{% endif %}>
   {{ rendered_html | safe }}
 </article>
 
+{% if rich_edit %}
+<div class="card mt-md rich-savebar hidden" data-rich-savebar>
+  <h2 class="card-title">Save your changes</h2>
+  {% if doc.approval == 'approved' %}
+    <div class="banner banner-waiting">
+      Saving removes the existing approvals ({{ doc.signed | map(attribute='who') | join(', ') }}). Everyone must approve again.
+    </div>
+  {% endif %}
+  <form method="post" action="/projects/{{ project.id }}/doc/edit" data-rich-form>
+    {{ doc_target_fields() }}
+    <input type="hidden" name="expect_hash" value="{{ doc.body_hash }}">
+    <input type="hidden" name="body" value="" data-rich-body>
+    {{ change_note_field('rich-change-note') }}
+    <div class="stack-row">
+      <button type="submit" name="action" value="save" class="btn btn-secondary">Save</button>
+      {% if user_can_approve and doc.can_approve %}
+        <button type="submit" name="action" value="save_and_approve" class="btn btn-primary">Save and approve</button>
+      {% endif %}
+      <button type="button" class="btn btn-ghost" data-rich-cancel>Cancel</button>
+      <button type="button" class="btn btn-ghost" data-rich-to-markdown>Edit as Markdown</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+
 <!-- Edit Panel (Author or Named Approvers only) -->
 {% if user_can_edit and session.sign_in_mode != 'C' %}
-<div id="doc-editor" class="card mt-md">
-  <h2 class="card-title">Edit document body</h2>
+<div id="doc-editor" class="card mt-md" data-md-panel>
+  <h2 class="card-title">Edit as Markdown</h2>
   {% if doc.approval == 'approved' %}
     <div class="banner banner-waiting">
       Saving removes the existing approvals ({{ doc.signed | map(attribute='who') | join(', ') }}). Everyone must approve again.
@@ -124,28 +198,14 @@
   {% endif %}
   <p class="meta-line">Front matter fields (status, approvers, signoffs_required) are locked.</p>
   <form method="post" action="/projects/{{ project.id }}/doc/edit">
-    <input type="hidden" name="_csrf" value="{{ csrf_token }}">
-    <input type="hidden" name="path" value="{{ doc.path }}">
-    <input type="hidden" name="repo" value="{{ repo_override }}">
-    <input type="hidden" name="ref" value="{{ target_ref }}">
-    <input type="hidden" name="pr" value="{{ pr_number }}">
+    {{ doc_target_fields() }}
     <input type="hidden" name="expect_hash" value="{{ doc.body_hash }}">
-
-    {% if doc.approval == 'approved' and doc.type == 'spec' %}
-    <div class="form-group">
-      <label class="field-label" for="edit-change-note">What changed and why?</label>
-      <input id="edit-change-note" name="change_note" type="text" required placeholder="Short explanation for ## Changes">
-    </div>
-    {% else %}
-    <div class="form-group">
-      <label class="field-label" for="edit-change-note">Change note (optional)</label>
-      <input id="edit-change-note" name="change_note" type="text" placeholder="Optional note">
-    </div>
-    {% endif %}
+    {{ change_note_field('edit-change-note') }}
 
     <div class="form-group">
       <label class="field-label" for="doc-body-editor">Markdown body</label>
-      <textarea id="doc-body-editor" name="body" class="mono-editor">{{ doc.body }}</textarea>
+      <textarea id="doc-body-editor" name="body" class="mono-editor">
+{{ doc.body }}</textarea>
     </div>
 
     <div class="stack-row">
@@ -198,16 +258,14 @@
 {% if facts %}
 <div class="card">
   <h2 class="card-title">Facts</h2>
-  <table class="clean-table">
-    <tbody>
-      {% for fk, fv in facts %}
-      <tr>
-        <th>{{ fk }}</th>
-        <td>{{ fv }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <dl class="facts">
+    {% for fk, fv in facts %}
+    <div class="facts-row">
+      <dt>{{ fk }}</dt>
+      <dd>{{ fv }}</dd>
+    </div>
+    {% endfor %}
+  </dl>
 </div>
 {% endif %}
 

@@ -115,7 +115,9 @@ class TestEndToEnd(unittest.TestCase):
             st_doc, _, doc_html = client.get(doc_url)
             self.assertEqual(st_doc, 200)
             doc_text = doc_html.decode("utf-8")
-            self.assertIn("Edit document body", doc_text)
+            self.assertIn("Edit as Markdown", doc_text)
+            self.assertIn("data-rich-doc", doc_text)  # in-page editor
+            self.assertIn('data-b="0"', doc_text)  # blocks tagged for source mapping
             self.assertIn("Approve", doc_text)
             csrf_doc = _extract_csrf(doc_html)
             hash_m = re.search(r'name="expect_hash"\s+value="([^"]+)"', doc_text)

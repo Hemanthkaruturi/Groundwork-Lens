@@ -19,7 +19,7 @@ from lens.hosts.base import HostError, redact_secrets
 from lens.hosts.github import GitHubAdapter, app_install_url, build_app_manifest, is_publicly_reachable
 from lens.hosts.gitlab import GitLabAdapter
 from lens.tokens import fresh_session_token
-from lens.markdown_safe import render_markdown_safe
+from lens.markdown_safe import block_source_lines, render_markdown_safe
 from lens.snapshot_merge import merge_project_snapshots, relative_time, timeline_rows, user_aliases_set
 from lens.store import LensStore, project_branch
 from lens.sync import SyncWorker
@@ -76,6 +76,14 @@ def _valid_branch_name(name: str) -> bool:
         and ".." not in name
         and "//" not in name
     )
+
+
+_FACT_WORDS = {"Id": "ID", "Rfc": "RFC", "Rfcs": "RFCs", "Api": "API", "Url": "URL", "Pr": "PR"}
+
+
+def _fact_label(key: str) -> str:
+    """Front matter key -> readable label: related_rfcs -> Related RFCs."""
+    return " ".join(_FACT_WORDS.get(w, w) for w in key.replace("_", " ").replace("-", " ").title().split())
 
 
 def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -> WebApp:
@@ -936,7 +944,6 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
         except Exception as exc:
             return _redirect_with(f"/projects/{pid}", err=f"Could not read document: {exc}")
 
-        rendered_html, toc = render_markdown_safe(doc.get("body", ""), highlight_markers=True)
         people = vm["people"]
         approvers = doc.get("approvers") or []
         author = str(doc.get("author") or "")
@@ -957,8 +964,12 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
                     adapter and adapter.user_can_push(doc["repo_full_name"], sess["user_login"], user_token=sess.get("user_token", ""))
                 )
 
+        body_text = doc.get("body", "")
+        rendered_html, toc = render_markdown_safe(body_text, highlight_markers=True, block_ids=can_edit)
+        block_lines = block_source_lines(body_text) if can_edit else []
+
         meta = doc.get("meta") or {}
-        facts = [(k.replace("_", " ").title(), ", ".join(map(str, v)) if isinstance(v, list) else str(v)) for k, v in meta.items() if v not in ("", [], None)]
+        facts = [(_fact_label(k), ", ".join(map(str, v)) if isinstance(v, list) else str(v)) for k, v in meta.items() if v not in ("", [], None)]
 
         err, info = _flash_from_query(req)
         return app.render(
@@ -971,6 +982,7 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
             rendered_html=rendered_html,
             toc=toc,
             facts=facts,
+            block_lines=block_lines,
             user_can_edit=can_edit,
             user_can_approve=can_approve_role,
             repo_override=repo_override,

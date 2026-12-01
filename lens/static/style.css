@@ -1049,6 +1049,40 @@ a.list-row:hover {
   overflow-wrap: anywhere;
 }
 
+/* Facts card on the document page: label above value so long values
+   (emails, lists of RFCs) wrap inside the narrow rail instead of overflowing. */
+.facts {
+  margin: 0;
+  font-size: 13px;
+}
+
+.facts-row {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.facts-row:first-child {
+  padding-top: 0;
+}
+
+.facts-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.facts dt {
+  margin-bottom: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Detail pages: main + right rail */
 .detail {
   display: grid;
@@ -1120,6 +1154,98 @@ a.list-row:hover {
 @media (max-width: 899px) {
   .doc-reader-page {
     padding: 24px 20px;
+  }
+}
+
+/* In-page document editor */
+.rich-toolbar {
+  position: sticky;
+  top: 64px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+}
+
+.rich-tool-group {
+  display: flex;
+  gap: 2px;
+}
+
+.rich-tool-group + .rich-tool-group {
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+}
+
+.rich-tool {
+  min-width: 32px;
+  height: 30px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.rich-tool:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.rich-tool:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.rich-tool.is-active {
+  background: var(--hover);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.rich-tool-mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.doc-reader-page.is-editing {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 35%, transparent), var(--shadow-md);
+  cursor: text;
+}
+
+.doc-reader-page.is-editing:focus {
+  outline: none;
+}
+
+.doc-reader-page.is-editing .marker-unresolved {
+  background: none;
+  color: inherit;
+}
+
+.rich-savebar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 5;
+  box-shadow: var(--shadow-md);
+}
+
+@media (max-width: 899px) {
+  .rich-toolbar {
+    top: 0;
+  }
+  .rich-tool-group + .rich-tool-group {
+    padding-left: 0;
+    border-left: 0;
   }
 }
 

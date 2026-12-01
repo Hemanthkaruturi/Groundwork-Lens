@@ -8,7 +8,7 @@ from pathlib import Path
 
 from lens.app import create_app
 from lens.images import ImageValidationError, MAX_IMAGE_BYTES, validate_and_strip_image
-from lens.markdown_safe import render_markdown_safe
+from lens.markdown_safe import block_source_lines, render_markdown_safe
 from lens.store import LensStore
 from lens.wsgi import TestClient
 from tests.helpers import (
@@ -79,6 +79,21 @@ class TestSecurityAndImages(unittest.TestCase):
         self.assertNotIn('href="javascript:', html_out)
         self.assertIn('target="_blank" rel="noopener noreferrer"', html_out)
         self.assertEqual(toc[0]["text"], "Heading")
+
+    def test_block_ids_match_source_lines_and_stay_sanitized(self) -> None:
+        text = "# Title\n\nPara [x](javascript:alert(1))\n\n- a\n- b\n\n```py\ncode\n```\n"
+        html_out, toc = render_markdown_safe(text, block_ids=True)
+        self.assertIn('<h1 id="title" data-b="0">Title</h1>', html_out)
+        self.assertIn('<p data-b="1">', html_out)
+        self.assertIn('<ul data-b="2">', html_out)
+        self.assertIn('<code data-b="3" class="language-py">', html_out)
+        self.assertNotIn('href="javascript:', html_out)
+        self.assertEqual(toc[0]["slug"], "title")
+        self.assertEqual(block_source_lines(text), [[0, 1], [2, 3], [4, 7], [7, 10]])
+        # Without block ids the output is unchanged.
+        plain, _ = render_markdown_safe(text)
+        self.assertNotIn("data-b", plain)
+        self.assertIn('<h1 id="title">Title</h1>', plain)
 
     def test_image_validation_and_metadata_stripping(self) -> None:
         # PNG tEXt GPS stripped
