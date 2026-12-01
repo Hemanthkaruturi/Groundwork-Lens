@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
+
+# "https://oauth2:<token>@host/..." -> "https://***@host/..."
+_URL_CREDENTIALS = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@'\"]+@")
+
+
+def redact_secrets(text: str) -> str:
+    """Remove credentials embedded in URLs so tokens never reach the page or logs."""
+    return _URL_CREDENTIALS.sub(r"\1***@", str(text or ""))
 
 
 class HostError(RuntimeError):

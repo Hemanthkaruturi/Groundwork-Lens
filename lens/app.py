@@ -15,9 +15,10 @@ from lens import LENS_VERSION
 from lens.config import LensConfig
 from lens.demo import ensure_demo_project
 from lens.hosts import adapter_for_host
-from lens.hosts.base import HostError
+from lens.hosts.base import HostError, redact_secrets
 from lens.hosts.github import GitHubAdapter, app_install_url, build_app_manifest, is_publicly_reachable
 from lens.hosts.gitlab import GitLabAdapter
+from lens.tokens import fresh_session_token
 from lens.markdown_safe import render_markdown_safe
 from lens.snapshot_merge import merge_project_snapshots, relative_time, timeline_rows, user_aliases_set
 from lens.store import LensStore, project_branch
@@ -92,6 +93,9 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
         sid = req.cookies.get("lens_sid", "")
         sess = ctx.store.get_session(sid) if sid else None
         if sess is not None:
+            if sess.get("user_token") and sess.get("token_expires_at"):
+                pub = str(ctx.config.get("public_url") or req.base_url)
+                sess["user_token"] = fresh_session_token(ctx.store, sid, pub)
             return sess
         # Auto-session in Mode C when configured
         hosts = ctx.store.list_hosts()
@@ -114,7 +118,8 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
         return req.arg("err", ""), req.arg("info", "")
 
     def _redirect_with(url: str, **params: str) -> Response:
-        clean = {k: v for k, v in params.items() if v}
+        # Messages often carry git or host errors; never put a token in a URL.
+        clean = {k: redact_secrets(v) for k, v in params.items() if v}
         if not clean:
             return app.redirect(url)
         sep = "&" if "?" in url else "?"
@@ -504,10 +509,12 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
         )
         try:
             pub = str(ctx.config.get("public_url") or req.base_url)
-            tok = adapter.exchange_oauth_code(code, pub)
+            tokens = adapter.exchange_oauth_code_full(code, pub)
+            tok = tokens["access_token"]
             prof = adapter.get_user_profile(tok, is_oauth=True)
             sid = secrets.token_urlsafe(24)
-            stored_tok = tok if host["sign_in_mode"] == "A" else ""
+            keep_tokens = host["sign_in_mode"] == "A"
+            stored_tok = tok if keep_tokens else ""
             ctx.store.create_session(
                 session_id=sid,
                 host_id=host_id,
@@ -517,6 +524,8 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
                 user_token=stored_tok,
                 sign_in_mode=host["sign_in_mode"],
                 is_admin=True,
+                refresh_token=tokens["refresh_token"] if keep_tokens else "",
+                token_expires_at=tokens["expires_at"] if keep_tokens else 0,
             )
             resp = app.redirect("/")
             resp.set_cookie("lens_sid", sid, httponly=True, samesite="Lax")
@@ -771,6 +780,21 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
     @app.route("/projects/<pid>", methods=("GET",))
     def project_home(req: Request) -> Response:
         pid = int(req.params["pid"])
+        # A background read can fail with a token that has since expired while
+        # the viewer's own works. Retry with theirs (at most once a minute)
+        # rather than show an error that "Refresh now" would clear.
+        sess = req.session or {}
+        before = ctx.store.get_project(pid)
+        if (
+            before
+            and before.get("last_sync_status") == "unreachable"
+            and sess.get("user_token")
+            and _check_project_access(req, before)
+        ):
+            try:
+                ctx.sync_worker.trigger_manual_refresh(pid, user_token=sess["user_token"])
+            except Exception:
+                pass  # the page still shows the stored error
         proj, vm, err_resp = _load_project_view(req, pid)
         if err_resp or not proj or not vm:
             return err_resp or app.redirect("/")

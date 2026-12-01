@@ -14,6 +14,7 @@ from typing import Any
 
 from lens.engine_runner import (
     EngineError,
+    get_export_paths,
     run_answer,
     run_approve,
     run_edit_doc,
@@ -22,7 +23,7 @@ from lens.engine_runner import (
     run_read_doc,
 )
 from lens.hosts import adapter_for_host
-from lens.hosts.base import HostAdapter, HostError, PullRequestInfo
+from lens.hosts.base import HostAdapter, HostError, PullRequestInfo, redact_secrets
 from lens.hosts.local_git import LocalGitAdapter
 from lens.images import MAX_IMAGES_PER_REQUEST, validate_and_strip_image
 from lens.store import LensStore, project_branch
@@ -37,16 +38,54 @@ def _run_git(cwd: Path, args: list[str], timeout: int = 45) -> subprocess.Comple
     env = dict(os.environ)
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_CONFIG_NOSYSTEM"] = "1"
-    return subprocess.run(
-        ["git", "-c", "core.hooksPath=/dev/null", *args],
-        cwd=str(cwd),
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
+    try:
+        res = subprocess.run(
+            ["git", "-c", "core.hooksPath=/dev/null", *args],
+            cwd=str(cwd),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        # The default message repeats the whole command line, which holds the
+        # authenticated clone URL. Report the git step only.
+        step = args[0] if args else ""
+        return subprocess.CompletedProcess(args, 124, "", f"git {step} took longer than {timeout} seconds")
+    res.stderr = redact_secrets(res.stderr)
+    res.stdout = redact_secrets(res.stdout)
+    return res
+
+
+# Cloning reads the repo's history (commits and folder listings) but not file
+# contents, so give it room on large repos.
+CLONE_TIMEOUT_SECONDS = 180
+
+
+def _partial_clone(tmp_dir: Path, url: str, branch: str, export_paths: list[str]) -> None:
+    """Clone one branch into tmp_dir/repo, checking out only GroundWork files.
+
+    A plain clone downloads every file in every commit, which takes minutes on
+    large repos. Here file contents are skipped at clone time (git fetches the
+    few it needs on demand) and only the GroundWork paths are checked out.
+    History stays complete, so approval checks can still find older versions.
+    """
+    base = ["clone", "--no-checkout", "--single-branch", "--no-tags", "--branch", branch]
+    res = _run_git(tmp_dir, [*base, "--filter=blob:none", url, "repo"], timeout=CLONE_TIMEOUT_SECONDS)
+    if res.returncode != 0 and res.returncode != 124:
+        # Some servers do not allow partial clones; fall back to a full one.
+        shutil.rmtree(tmp_dir / "repo", ignore_errors=True)
+        res = _run_git(tmp_dir, [*base, url, "repo"], timeout=CLONE_TIMEOUT_SECONDS)
+    if res.returncode != 0:
+        raise WriteError(res.stderr.strip() or "git clone failed")
+    work_dir = tmp_dir / "repo"
+    _run_git(work_dir, ["sparse-checkout", "init", "--no-cone"])
+    _run_git(work_dir, ["sparse-checkout", "set", "--no-cone", *export_paths])
+    co = _run_git(work_dir, ["checkout", branch], timeout=CLONE_TIMEOUT_SECONDS)
+    if co.returncode != 0:
+        raise WriteError(co.stderr.strip() or "git checkout failed")
 
 
 def _people_aliases_match(user: dict[str, Any], candidate: str) -> bool:
@@ -172,8 +211,13 @@ class LensWriter:
         target_branch: str,
         adapter: HostAdapter,
         user: dict[str, Any],
+        extra_paths: tuple[str, ...] = (),
     ) -> tuple[Path, Path, str]:
-        """Clone fresh temp repo on target_branch and return (tmp_dir, work_dir, write_url)."""
+        """Clone fresh temp repo on target_branch and return (tmp_dir, work_dir, write_url).
+
+        Only GroundWork paths (plus extra_paths, e.g. the document being
+        opened) are checked out.
+        """
         tmp_dir = Path(tempfile.mkdtemp(prefix="gw-write-"))
         user_tok = str(user.get("user_token") or "")
         can_push = adapter.user_can_push(repo_full_name, str(user.get("user_login") or ""), user_token=user_tok)
@@ -183,10 +227,11 @@ class LensWriter:
             write=can_push,
         )
         work_dir = tmp_dir / "repo"
-        res = _run_git(tmp_dir, ["clone", "--branch", target_branch, "--single-branch", write_url, "repo"])
-        if res.returncode != 0:
+        try:
+            _partial_clone(tmp_dir, write_url, target_branch, [*get_export_paths(), *(p for p in extra_paths if p)])
+        except WriteError as exc:
             shutil.rmtree(tmp_dir, ignore_errors=True)
-            raise WriteError(f"Could not clone {repo_full_name}@{target_branch}: {res.stderr.strip()}")
+            raise WriteError(f"Could not clone {repo_full_name}@{target_branch}: {exc}") from None
         return tmp_dir, work_dir, write_url
 
     def _push_or_fallback_pr(
@@ -252,7 +297,11 @@ class LensWriter:
         branch = ref_name or default_branch
 
         tmp_dir, work_dir, _ = self._prepare_write_worktree(
-            target_repo, branch, adapter, {"user_login": "", "user_token": user_token, "sign_in_mode": "A"}
+            target_repo,
+            branch,
+            adapter,
+            {"user_login": "", "user_token": user_token, "sign_in_mode": "A"},
+            extra_paths=(rel_path,),
         )
         ws_tmp: Path | None = None
         try:
@@ -448,7 +497,7 @@ class LensWriter:
         )
         branch = target_ref or default_branch
 
-        tmp_dir, work_dir, _ = self._prepare_write_worktree(target_repo, branch, adapter, user)
+        tmp_dir, work_dir, _ = self._prepare_write_worktree(target_repo, branch, adapter, user, extra_paths=(rel_path,))
         ws_tmp: Path | None = None
         try:
             ws_dir: Path | None = None
@@ -563,7 +612,7 @@ class LensWriter:
         )
         branch = target_ref or default_branch
 
-        tmp_dir, work_dir, _ = self._prepare_write_worktree(target_repo, branch, adapter, user)
+        tmp_dir, work_dir, _ = self._prepare_write_worktree(target_repo, branch, adapter, user, extra_paths=(rel_path,))
         ws_tmp: Path | None = None
         try:
             ws_dir: Path | None = None

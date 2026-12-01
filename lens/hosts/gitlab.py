@@ -93,23 +93,45 @@ class GitLabAdapter(HostAdapter):
         return f"{self.base_url}/oauth/authorize?{urlencode(params)}"
 
     def exchange_oauth_code(self, code: str, public_url: str) -> str:
+        return self.exchange_oauth_code_full(code, public_url)["access_token"]
+
+    def exchange_oauth_code_full(self, code: str, public_url: str) -> dict[str, Any]:
+        """Trade a sign-in code for {access_token, refresh_token, expires_at}."""
+        return self._oauth_token_request(
+            {"code": code, "grant_type": "authorization_code"}, public_url, "GitLab OAuth exchange failed"
+        )
+
+    def refresh_oauth_token(self, refresh_token: str, public_url: str) -> dict[str, Any]:
+        """Get a new access token. GitLab access tokens last two hours; the
+        refresh token is single-use and is replaced by the one returned."""
+        return self._oauth_token_request(
+            {"refresh_token": refresh_token, "grant_type": "refresh_token"}, public_url, "GitLab token refresh failed"
+        )
+
+    def _oauth_token_request(self, grant: dict[str, str], public_url: str, failure: str) -> dict[str, Any]:
         resp = self.http.post(
             f"{self.base_url}/oauth/token",
             data={
                 "client_id": self.credentials.get("client_id", ""),
                 "client_secret": self.credentials.get("client_secret", ""),
-                "code": code,
-                "grant_type": "authorization_code",
                 "redirect_uri": f"{public_url.rstrip('/')}/auth/gitlab/callback",
+                **grant,
             },
             timeout=20,
         )
         if resp.status_code != 200:
-            raise AuthError(f"GitLab OAuth exchange failed ({resp.status_code}): {resp.text}")
+            raise AuthError(f"{failure} ({resp.status_code}): {resp.text}")
         data = resp.json()
         if "access_token" not in data:
             raise AuthError("GitLab OAuth response missing access_token")
-        return str(data["access_token"])
+        expires_in = int(data.get("expires_in") or 0)
+        created_at = int(data.get("created_at") or datetime.now(timezone.utc).timestamp())
+        return {
+            "access_token": str(data["access_token"]),
+            "refresh_token": str(data.get("refresh_token") or ""),
+            # 0 means GitLab did not say the token expires.
+            "expires_at": created_at + expires_in if expires_in else 0,
+        }
 
     def get_user_profile(self, token: str, is_oauth: bool = True) -> UserProfile:
         resp = self._request("GET", "/user", token=token, is_oauth=is_oauth)

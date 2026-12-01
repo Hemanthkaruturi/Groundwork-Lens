@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from lens.crypto import KeyManager
+from lens.hosts.base import redact_secrets
 
 SCHEMA_VERSION = 3
 
@@ -164,6 +165,15 @@ _MIGRATIONS: list[tuple[int, str]] = [
         ALTER TABLE projects_new RENAME TO projects;
         COMMIT;
         PRAGMA foreign_keys = ON;
+        """,
+    ),
+    (
+        4,
+        # GitLab OAuth access tokens expire after two hours, sessions last a
+        # week: keep the refresh token so Lens can renew the access token.
+        """
+        ALTER TABLE sessions ADD COLUMN refresh_token_enc TEXT NOT NULL DEFAULT '';
+        ALTER TABLE sessions ADD COLUMN token_expires_at INTEGER NOT NULL DEFAULT 0;
         """,
     ),
 ]
@@ -416,6 +426,7 @@ class LensStore:
         rate_limited_until: str = "",
         removed_groundwork_at: str | None = None,
     ) -> None:
+        error = redact_secrets(error)
         with self._lock:
             if removed_groundwork_at is not None:
                 self._conn.execute(
@@ -589,15 +600,19 @@ class LensStore:
         is_admin: bool = False,
         is_demo: bool = False,
         ttl_seconds: int = 86400 * 7,
+        refresh_token: str = "",
+        token_expires_at: int = 0,
     ) -> None:
         tok_enc = self.keys.encrypt_str(user_token) if user_token else ""
+        refresh_enc = self.keys.encrypt_str(refresh_token) if refresh_token else ""
         exp = int(time.time()) + ttl_seconds
         with self._lock:
             self._conn.execute(
                 """
                 INSERT INTO sessions(id, host_id, user_login, user_name, verified_emails_json,
-                    user_token_enc, sign_in_mode, is_admin, is_demo, expires_at, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    user_token_enc, sign_in_mode, is_admin, is_demo, expires_at, created_at,
+                    refresh_token_enc, token_expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     session_id,
@@ -611,6 +626,50 @@ class LensStore:
                     int(is_demo),
                     exp,
                     _utc_now(),
+                    refresh_enc,
+                    int(token_expires_at),
+                ),
+            )
+            self._conn.commit()
+
+    def get_follower_sessions_for_project(self, host_id: int, project_id: int, limit: int = 5) -> list[str]:
+        """Ids of live sessions (newest first) of people who follow the project
+        and signed in with a token. See get_follower_token_for_project."""
+        now = int(time.time())
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT s.id FROM sessions s
+                JOIN user_projects up
+                  ON up.user_key = (CAST(s.host_id AS TEXT) || ':' || s.user_login)
+                 AND up.project_id = ?
+                WHERE s.host_id = ? AND s.is_demo = 0 AND s.expires_at >= ? AND s.user_token_enc != ''
+                ORDER BY s.created_at DESC
+                LIMIT ?
+                """,
+                (project_id, host_id, now, limit),
+            ).fetchall()
+        return [str(r["id"]) for r in rows]
+
+    def get_session_refresh_token(self, session_id: str) -> str:
+        with self._lock:
+            row = self._conn.execute("SELECT refresh_token_enc FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        if row is None or not row["refresh_token_enc"]:
+            return ""
+        try:
+            return self.keys.decrypt_str(row["refresh_token_enc"])
+        except Exception:
+            return ""
+
+    def update_session_tokens(self, session_id: str, user_token: str, refresh_token: str, token_expires_at: int) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE sessions SET user_token_enc=?, refresh_token_enc=?, token_expires_at=? WHERE id=?",
+                (
+                    self.keys.encrypt_str(user_token) if user_token else "",
+                    self.keys.encrypt_str(refresh_token) if refresh_token else "",
+                    int(token_expires_at),
+                    session_id,
                 ),
             )
             self._conn.commit()
@@ -667,6 +726,7 @@ class LensStore:
                 "is_admin": bool(row["is_admin"]),
                 "is_demo": bool(row["is_demo"]),
                 "expires_at": int(row["expires_at"]),
+                "token_expires_at": int(row["token_expires_at"] or 0),
             }
 
     def delete_session(self, session_id: str) -> None:
