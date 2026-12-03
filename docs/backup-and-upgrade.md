@@ -15,3 +15,5 @@ docker run -d --name groundwork-lens -p 8080:8080 -v lens-data:/data ghcr.io/gro
 ```
 
 Before applying any database schema migration, Lens automatically copies `/data/lens.db` to `/data/backups/`.
+
+If you run your own changed copy of Lens rather than the published image, see [Customizing Lens and Taking Upstream Updates](customizing-and-upgrading.md).

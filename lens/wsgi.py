@@ -204,6 +204,8 @@ class WebApp:
 
     def __init__(self, template_dir: Path, static_dir: Path, session_secret: str) -> None:
         self.static_dir = Path(static_dir)
+        # Searched in order; extensions put their own static folder first (lens/extensions.py).
+        self.static_dirs: list[Path] = [self.static_dir]
         self.session_secret = session_secret
         self.jinja = Environment(
             loader=FileSystemLoader(str(template_dir)),
@@ -274,8 +276,13 @@ class WebApp:
 
     def _serve_static(self, rel_path: str) -> Response:
         safe_rel = Path(rel_path.lstrip("/"))
-        target = (self.static_dir / safe_rel).resolve()
-        if not str(target).startswith(str(self.static_dir.resolve())) or not target.is_file():
+        target: Path | None = None
+        for base in self.static_dirs:
+            candidate = (base / safe_rel).resolve()
+            if candidate.is_relative_to(base.resolve()) and candidate.is_file():
+                target = candidate
+                break
+        if target is None:
             return Response("Not Found", status=404, content_type="text/plain; charset=utf-8")
         mime, _ = mimetypes.guess_type(str(target))
         if target.suffix == ".svg":
