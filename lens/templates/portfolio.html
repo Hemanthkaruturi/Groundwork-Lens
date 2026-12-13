@@ -13,14 +13,20 @@
 {% if cards %}
 <div class="portfolio-grid">
   {% for c in cards %}
-  <div class="card portfolio-card">
+  <div class="card portfolio-card{% if c.project.is_workspace %} portfolio-card-workspace{% endif %}">
     <div class="card-head">
       <div>
         <h2 class="card-title"><a href="/projects/{{ c.project.id }}">{{ c.project.display_name }}</a></h2>
         <div class="meta-line mt-xs">Last activity {{ c.last_activity_rel }}</div>
       </div>
       {% if c.project.is_workspace %}
-        <span class="badge">Workspace</span>
+        <span class="badge badge-workspace">Workspace</span>
+      {% elif c.workspaces %}
+        <span class="part-of">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2 1.5 5.5 8 9l6.5-3.5L8 2Z"/><path d="m1.5 8.5 6.5 3.5 6.5-3.5"/><path d="m1.5 11.2 6.5 3.3 6.5-3.3"/></svg>
+          <span>Part of
+          {% for w in c.workspaces %}<a href="/projects/{{ w.id }}">{{ w.display_name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>
+        </span>
       {% endif %}
     </div>
     <div class="portfolio-counts">

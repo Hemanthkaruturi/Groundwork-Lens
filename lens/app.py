@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -140,14 +141,26 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
         if not session:
             return []
         try:
-            return [
-                {"id": p["id"], "display_name": p["display_name"]}
+            projs = [
+                {"id": p["id"], "display_name": p["display_name"], "is_workspace": bool(p["is_workspace"])}
                 for p in ctx.store.list_followed_projects(_user_key(session))
             ]
+            # Workspaces first, so they read as the parent of the repos below them.
+            projs.sort(key=lambda p: not p["is_workspace"])
+            return projs
         except Exception:
             return []
 
     app.jinja.globals["nav_projects"] = _nav_projects
+
+    # Changes whenever the stylesheet or script changes, so browsers drop the
+    # cached copy (static files are cached for an hour) after an upgrade.
+    _asset_hash = hashlib.sha256()
+    for _name in ("style.css", "lens.js"):
+        _asset_path = PKG_DIR / "static" / _name
+        if _asset_path.is_file():
+            _asset_hash.update(_asset_path.read_bytes())
+    app.jinja.globals["asset_version"] = _asset_hash.hexdigest()[:12]
 
     @app.before_request
     def _attach_session(req: Request) -> Response | None:
@@ -766,9 +779,30 @@ def create_app(data_dir: Path | str | None = None, start_worker: bool = False) -
                     "project": proj,
                     "counts": vm["counts"],
                     "last_activity_rel": relative_time(proj.get("last_sync_at") or ""),
+                    "sub_repos": list(((main_snap or {}).get("data") or {}).get("repos") or []),
                 }
             )
-        cards.sort(key=lambda c: c["counts"]["waiting"], reverse=True)
+        # Name the workspaces each repo belongs to: a workspace snapshot lists its sub-repos.
+        members: dict[tuple[int, str], list[dict[str, Any]]] = {}
+        for c in cards:
+            ws = c["project"]
+            if not ws["is_workspace"]:
+                continue
+            own_name = ws["repo_full_name"].rsplit("/", 1)[-1]
+            for name in c.pop("sub_repos"):
+                if name != own_name:
+                    members.setdefault((ws["host_id"], name), []).append(
+                        {"id": ws["id"], "display_name": ws["display_name"]}
+                    )
+        for c in cards:
+            c.pop("sub_repos", None)
+            proj = c["project"]
+            c["workspaces"] = (
+                []
+                if proj["is_workspace"]
+                else members.get((proj["host_id"], proj["repo_full_name"].rsplit("/", 1)[-1]), [])
+            )
+        cards.sort(key=lambda c: (bool(c["project"]["is_workspace"]), c["counts"]["waiting"]), reverse=True)
         return app.render("portfolio.html", session=sess, cards=cards, csrf_token=req.csrf_token)
 
     def _load_project_view(req: Request, pid: int) -> tuple[dict[str, Any] | None, dict[str, Any] | None, Response | None]:
