@@ -453,6 +453,13 @@ class LensStore:
             self._conn.execute("UPDATE projects SET idle_days = ? WHERE id = ?", (max(1, idle_days), project_id))
             self._conn.commit()
 
+    def set_project_workspace(self, project_id: int, is_workspace: bool) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE projects SET is_workspace = ? WHERE id = ?", (int(is_workspace), project_id)
+            )
+            self._conn.commit()
+
     def set_project_default_branch(self, project_id: int, branch: str) -> None:
         with self._lock:
             self._conn.execute("UPDATE projects SET default_branch = ? WHERE id = ?", (branch, project_id))

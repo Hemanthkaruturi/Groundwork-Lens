@@ -416,8 +416,16 @@ class SyncWorker:
             try:
                 pr_targets: list[tuple[str, str, Path]] = [("", proj["repo_full_name"], mirror_dir)]
                 gm_res = _run_git(mirror_dir, ["show", f"refs/remotes/origin/{branch}:.gitmodules"])
-                if gm_res.returncode == 0:
-                    for entry in _parse_gitmodules_entries(gm_res.stdout, proj["repo_full_name"]):
+                gm_entries = (
+                    _parse_gitmodules_entries(gm_res.stdout, proj["repo_full_name"])
+                    if gm_res.returncode == 0
+                    else []
+                )
+                # A repo whose .gitmodules lists sub-repos is a workspace.
+                if not proj.get("is_demo") and bool(gm_entries) != bool(proj.get("is_workspace")):
+                    self.store.set_project_workspace(project_id, bool(gm_entries))
+                if gm_entries:
+                    for entry in gm_entries:
                         pr_targets.append(
                             (
                                 entry["name"],

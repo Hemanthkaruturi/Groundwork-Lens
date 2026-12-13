@@ -372,6 +372,33 @@ ul.plain-list li + li {
   white-space: nowrap;
 }
 
+/* A workspace (a repo whose .gitmodules lists the other repos) */
+.side-avatar-workspace {
+  background: var(--building-bg);
+  color: var(--building-text);
+}
+
+.side-avatar-workspace svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.side-tag {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--building-text);
+  background: var(--building-bg);
+  flex-shrink: 0;
+}
+
 .side-empty {
   padding: 4px 10px 8px;
   font-size: 13px;
@@ -1358,6 +1385,13 @@ a.list-row:hover {
   border: 1px solid var(--border);
 }
 
+.badge-workspace {
+  color: var(--building-text);
+  background: var(--building-bg);
+  border-color: transparent;
+  font-weight: 600;
+}
+
 a.badge:hover {
   text-decoration: none;
   border-color: var(--border-strong);
@@ -2083,9 +2117,48 @@ details[open] > summary::before {
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
+.portfolio-card-workspace {
+  border-color: color-mix(in srgb, var(--building-text) 45%, var(--border));
+  border-top: 3px solid var(--building-text);
+  background: linear-gradient(180deg, var(--building-bg) 0%, var(--surface) 140px);
+}
+
 .portfolio-card:hover {
   border-color: var(--border-strong);
   box-shadow: var(--shadow-md);
+}
+
+.portfolio-card-workspace:hover {
+  border-color: var(--building-text);
+}
+
+.part-of {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.part-of svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: var(--building-text);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.part-of a {
+  color: var(--building-text);
+  font-weight: 500;
 }
 
 .portfolio-card .card-title {
