@@ -74,6 +74,29 @@ class WorkspaceRfcLinks(unittest.TestCase):
         self.assertNotIn("RFC-0002", items)
         self.assertEqual(items["api/001-search"]["delivers_rfcs"], ["workspace/RFC-0002"])
 
+    def test_workspace_rfc_written_with_a_space_is_not_the_repos_own(self) -> None:
+        # GroundWork #27: the repo holds an unrelated RFC-0002 of its own
+        _approve(self.ws, [_rfc(self.ws, "RFC-0001", "platform"), _rfc(self.ws, "RFC-0002", "limits")])
+        _approve(
+            self.api,
+            [_rfc(self.api, "RFC-0001", "search", "parent: workspace/RFC-0001\n"), _rfc(self.api, "RFC-0002", "other")],
+        )
+        self.spec("RFC-0001", "\n## Changes\n\n- 2026-12-14: Amended for limits (workspace RFC-0002, approved).\n")
+        items = self.export()
+        self.assertNotIn("RFC-0002", items)
+        self.assertEqual(items["api/001-search"]["delivers_rfcs"], ["workspace/RFC-0002"])
+
+    def test_delivers_rfcs_front_matter_links_a_workspace_rfc(self) -> None:
+        _approve(self.ws, [_rfc(self.ws, "RFC-0001", "platform"), _rfc(self.ws, "RFC-0002", "limits")])
+        _approve(self.api, [_rfc(self.api, "RFC-0001", "search", "parent: workspace/RFC-0001\n")])
+        _write(
+            self.api / "specs/001-search/spec.md",
+            "---\nid: 001-search\nrfc: RFC-0001\ndelivers_rfcs: [workspace/RFC-0002]\n---\n\n# Spec\n",
+        )
+        items = self.export()
+        self.assertNotIn("RFC-0002", items)
+        self.assertEqual(items["api/001-search"]["delivers_rfcs"], ["workspace/RFC-0002"])
+
 
 class ItemStates(unittest.TestCase):
     def setUp(self) -> None:

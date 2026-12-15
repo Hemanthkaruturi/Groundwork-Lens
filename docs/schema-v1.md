@@ -36,7 +36,7 @@
 - `documents[]`: `{type, path, title, approval, approvers[], signers[], signed[{who, when, via?}], still_needed[], can_approve, preflight_reason, blocking_rfc?, body_hash, changes_since_approval[]}`
 - `waiting_on[]`: `{person, task, what, inferred}`
 - `rfc`: on a feature, the RFC its spec cites. On an RFC item in a workspace export, a workspace RFC reads `workspace/RFC-000N`, so a repo's own RFC with the same number never looks like it. An approved workspace RFC is left out when a repo carries it on: a repo RFC names it in `parent:` or `request_source:`, a spec cites it, or a spec's Changes section names it.
-- `delivers_rfcs[]` (features): RFCs a spec was amended for (named in its Changes section), as `RFC-000N` or `workspace/RFC-000N`. They count as carried on by this feature.
+- `delivers_rfcs[]` (features): RFCs a spec carries out besides its `rfc`: each named in its Changes section (`workspace/RFC-000N`, or in prose `workspace RFC-000N`, is always the workspace RFC, never the repo's own RFC of that number) or listed in its front-matter `delivers_rfcs:`, as `RFC-000N` or `workspace/RFC-000N`. They count as carried on by this feature.
 - `next_action` (optional): one plain sentence saying what moves the item on, such as
   "Write the handover: specs/001-x/handover.md." Empty when nothing is left to do. Older
   snapshots have no such field.
