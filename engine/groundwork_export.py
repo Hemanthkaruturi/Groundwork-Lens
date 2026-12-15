@@ -386,13 +386,13 @@ def _export_single_repo(
                 if key:
                     ws_refs.add(key)
             delivers: list[str] = []
-            for m_ref in re.finditer(r"(workspace/)?(RFC-\d+)", _changes_section(spec_body), re.IGNORECASE):
-                rid_m = m_ref.group(2).upper()
-                if not m_ref.group(1) and rid_m in rfc_by_id:
-                    rfc_by_id[rid_m]["claimed_by_spec"] = True
-                    ref_m = rid_m
+            # Changes lines and front-matter `delivers_rfcs:`. "workspace RFC-0024" (prose) is the
+            # workspace's RFC even when this repo holds an RFC-0024 of its own (GroundWork #27).
+            for ref_m in _delivered_rfcs(spec_meta, spec_body):
+                if ref_m in rfc_by_id:
+                    rfc_by_id[ref_m]["claimed_by_spec"] = True
                 elif workspace_repo is not None:
-                    ref_m = f"workspace/{rid_m}"
+                    ref_m = _ws_key(ref_m if "/" in ref_m else f"workspace/{ref_m}")
                     ws_refs.add(ref_m)
                 else:
                     continue
@@ -1146,8 +1146,32 @@ def _merge_people(all_people_lists: list[list[dict[str, Any]]]) -> list[dict[str
 
 def _ws_key(ref: str) -> str:
     """`workspace/RFC-0003` from a reference to a workspace RFC, or '' when it names none."""
-    m = re.match(r"\s*workspace/(RFC-\d+)", str(ref or ""), re.IGNORECASE)
+    m = re.match(r"\s*workspace(?:/|\s+)(RFC-\d+)", str(ref or ""), re.IGNORECASE)
     return f"workspace/{m.group(1).upper()}" if m else ""
+
+
+# "workspace/RFC-0024", or in prose "workspace RFC-0024": either names the workspace's RFC
+_RFC_MENTION = re.compile(r"\b(workspace(?:/|\s+))?(RFC-\d+)\b", re.IGNORECASE)
+
+
+def _delivered_rfcs(meta: dict[str, Any], body: str) -> list[str]:
+    """RFCs a spec carries out besides the one it cites: each named in its Changes section and each
+    listed in front-matter `delivers_rfcs:` (outside the approved body, so a mislinked Changes line
+    is corrected there without a new approval). A workspace RFC reads `workspace/RFC-000N`."""
+    listed = meta.get("delivers_rfcs") or []
+    if isinstance(listed, str):
+        listed = [x for x in re.split(r"[,\s]+", listed.strip("[] ")) if x]
+    refs = [str(x) for x in listed]
+    refs += [m.group(0) for m in _RFC_MENTION.finditer(_changes_section(body))]
+    out: list[str] = []
+    for ref in refs:
+        m = _RFC_MENTION.search(ref)
+        if not m:
+            continue
+        key = f"workspace/{m.group(2).upper()}" if m.group(1) else m.group(2).upper()
+        if key not in out:
+            out.append(key)
+    return out
 
 
 def _changes_section(body: str) -> str:
