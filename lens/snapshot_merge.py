@@ -222,7 +222,13 @@ def merge_project_snapshots(
     your_requests_list: list[dict[str, Any]] = []
 
     # RFCs a spec already cites: their work is tracked by that spec's item.
-    cited_rfcs = {str(it.get("rfc") or "") for it in all_items if it.get("kind") == "feature"} - {""}
+    # A spec amended for an RFC (its Changes section names it) carries that RFC on too.
+    cited_rfcs = {
+        str(r or "")
+        for it in all_items
+        if it.get("kind") == "feature"
+        for r in [it.get("rfc"), *(it.get("delivers_rfcs") or [])]
+    } - {""}
 
     for it in active_items:
         it["last_activity_rel"] = relative_time(it.get("last_activity", ""), ref_now)

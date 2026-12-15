@@ -268,8 +268,9 @@ def _export_single_repo(
     source_ref: str = "main",
     workspace_repo: Path | None = None,
     id_prefix: str = "",
+    workspace_root: bool = False,
 ) -> dict[str, Any]:
-    """Export one repository's GroundWork state."""
+    """Export one repository's GroundWork state. ``workspace_root``: this is the workspace itself."""
     cfg = load_config(repo)
     if not repo_name:
         repo_name = str(cfg.get("name") or repo.name)
@@ -310,6 +311,9 @@ def _export_single_repo(
 
     # Index RFCs
     rfc_by_id: dict[str, dict[str, Any]] = {}
+    # Workspace RFCs this repo carries on (GroundWork issues #10, #11): a child RFC's `parent:` or
+    # `request_source:`, a spec citing `workspace/RFC-…`, or a spec whose Changes section names one.
+    ws_refs: set[str] = set()
     dec_dir = repo / "DECISIONS"
     if dec_dir.is_dir():
         for rfc_path in sorted(dec_dir.glob("RFC-*.md")):
@@ -344,6 +348,11 @@ def _export_single_repo(
                 "commits": link_commits(commits, [rel], [rfc_id]),
                 "claimed_by_spec": False,
             }
+            if workspace_repo is not None:
+                for link in _as_list(meta.get("parent")) + _as_list(meta.get("request_source")):
+                    key = _ws_key(link)
+                    if key:
+                        ws_refs.add(key)
 
     # Export Features (specs/NNN-slug/)
     specs_dir = repo / "specs"
@@ -371,6 +380,28 @@ def _export_single_repo(
             rfc_info = rfc_by_id.get(rfc_ref)
             if rfc_info is not None:
                 rfc_info["claimed_by_spec"] = True
+            elif workspace_repo is not None and rfc_ref:
+                # `workspace/RFC-…`, or a bare id this repo does not hold (GroundWork resolves it to the workspace)
+                key = _ws_key(rfc_ref if "/" in rfc_ref else f"workspace/{rfc_ref}")
+                if key:
+                    ws_refs.add(key)
+            delivers: list[str] = []
+            for m_ref in re.finditer(r"(workspace/)?(RFC-\d+)", _changes_section(spec_body), re.IGNORECASE):
+                rid_m = m_ref.group(2).upper()
+                if not m_ref.group(1) and rid_m in rfc_by_id:
+                    rfc_by_id[rid_m]["claimed_by_spec"] = True
+                    ref_m = rid_m
+                elif workspace_repo is not None:
+                    ref_m = f"workspace/{rid_m}"
+                    ws_refs.add(ref_m)
+                else:
+                    continue
+                if ref_m != rfc_ref and ref_m not in delivers:
+                    delivers.append(ref_m)
+            archived = (
+                str(spec_meta.get("origin") or "").strip().lower() == "imported"
+                and str(spec_meta.get("adoption_state") or "").strip().lower() == "archived"
+            )
 
             docs: list[dict[str, Any]] = []
             if rfc_info is not None:
@@ -557,6 +588,10 @@ def _export_single_repo(
                 # N4: older project being documented
                 if not any(d.get("approval") == "approved" for d in docs):
                     state_plain = "Being documented"
+            if archived:
+                # a reference, never work: not in progress, waiting on nobody (GroundWork issue #22)
+                stage, state = "archived", "archived legacy reference: never cited, never built"
+                state_plain, waiting_on = "Archived reference, not being built", []
 
             # Approval waiting entries. The item's stage decides whether a draft
             # still waits, so recompute the flag now that the stage is known.
@@ -652,6 +687,7 @@ def _export_single_repo(
                 "repo": repo_name,
                 "title": title,
                 "rfc": rfc_ref,
+                "delivers_rfcs": delivers,
                 "from_request": str(spec_meta.get("from_request") or (rfc_info["meta"].get("from_request") if rfc_info else "") or ""),
                 "stage": stage,
                 "state": state,
@@ -731,7 +767,8 @@ def _export_single_repo(
                 "kind": "rfc",
                 "repo": repo_name,
                 "title": str(meta.get("title") or rfc_id),
-                "rfc": rfc_id,
+                # qualified in a workspace, so a repo spec's bare RFC-0001 never reads as citing it (GroundWork #10)
+                "rfc": f"workspace/{rfc_id}" if workspace_root else rfc_id,
                 "from_request": str(meta.get("from_request") or ""),
                 "stage": "rfc",
                 "state": f"rfc — {app_state}",
@@ -769,7 +806,7 @@ def _export_single_repo(
             plain_map = {
                 "open": "Reported, not looked at yet",
                 "diagnosed": "Cause found, being fixed",
-                "fixed": "Fixed, waiting to be checked",
+                "fixed": "Fixed, needs live verification",
                 "closed": "Closed",
             }
             bug_num_m = re.match(r"^(\d+)-", bp.stem)
@@ -781,14 +818,19 @@ def _export_single_repo(
             actual = redact_lines(extract_section(body, r"actual|what happened"))
             where_when = redact_lines(extract_section(body, r"where"))
             item_id = f"{id_prefix}bugs/{bp.stem}" if id_prefix else f"bugs/{bp.stem}"
+            # A fixed bug waits on a live check, which agents often run themselves: name a person only when
+            # the record does (`verify_by:` or a "**Waiting on:**" line), never by guessing (GroundWork #26).
+            wm = re.search(r"^\s*-?\s*\*\*Waiting on:\*\*\s*([^(\n]+)", body, re.MULTILINE | re.IGNORECASE)
+            verifier = str(meta.get("verify_by") or (wm.group(1) if wm else "")).strip()
+            verifier = "" if re.search(r"\[(TODO|NEEDS CLARIFICATION)", verifier) else resolve_person(verifier, people)
             waiting_bug: list[dict[str, Any]] = []
-            if bug_stage == "fixed" and reported_by:
+            if bug_stage == "fixed" and verifier:
                 waiting_bug.append(
                     {
-                        "person": reported_by,
+                        "person": verifier,
                         "task": f"BUG-{bug_num_m.group(1)}" if bug_num_m else bp.stem,
-                        "what": "Verify fix, then set status: closed",
-                        "inferred": True,
+                        "what": "Verify the fix live, then set status: closed",
+                        "inferred": False,
                     }
                 )
             linked_commits = link_commits(commits, [rel], [bug_tok])
@@ -814,7 +856,8 @@ def _export_single_repo(
                     "where": where_when,
                     "last_activity": last_commit_date_for_paths(file_dates, [rel]),
                     "waiting_on": waiting_bug,
-                    "next_action": NEXT.bug(stage=bug_stage, reported_by=reported_by, owner=owner),
+                    "needs_verification": bug_stage == "fixed",
+                    "next_action": NEXT.bug(stage=bug_stage, verifier=verifier, owner=owner),
                     "documents": [],
                     "commits": linked_commits,
                     "changes": [],
@@ -1047,6 +1090,7 @@ def _export_single_repo(
             "stale_documents": check_res["stale_documents"],
         },
         "groundwork": doctor_block,
+        "_ws_rfc_refs": sorted(ws_refs),
         "sub_repo_groundwork": {},
         "sub_repo_errors": {},
     }
@@ -1100,9 +1144,27 @@ def _merge_people(all_people_lists: list[list[dict[str, Any]]]) -> list[dict[str
     return list(merged.values())
 
 
+def _ws_key(ref: str) -> str:
+    """`workspace/RFC-0003` from a reference to a workspace RFC, or '' when it names none."""
+    m = re.match(r"\s*workspace/(RFC-\d+)", str(ref or ""), re.IGNORECASE)
+    return f"workspace/{m.group(1).upper()}" if m else ""
+
+
+def _changes_section(body: str) -> str:
+    """The text of a document's Changes (or Changelog) section, or ''."""
+    m = re.search(r"^(#{1,6})[ \t]+(?:\d+\.?[ \t]*)?change(?:s|log)\b[^\n]*$", body, re.IGNORECASE | re.MULTILINE)
+    if not m:
+        return ""
+    end = re.compile(rf"^#{{1,{len(m.group(1))}}}[ \t]", re.MULTILINE).search(body, m.end())
+    return body[m.end() : end.start() if end else len(body)]
+
+
 def _settle_rfc_next_actions(snapshot: dict[str, Any]) -> dict[str, Any]:
     """An approved RFC has nothing left to do once a spec anywhere in the export cites it."""
-    cited = {str(it.get("rfc") or "") for it in snapshot["items"] if it.get("kind") == "feature"}
+    snapshot.pop("_ws_rfc_refs", None)
+    cited = {str(it.get("rfc") or "") for it in snapshot["items"] if it.get("kind") == "feature"} | {
+        r for it in snapshot["items"] for r in it.get("delivers_rfcs") or []
+    }
     for it in snapshot["items"]:
         if it.get("kind") == "rfc":
             it["next_action"] = NEXT.rfc(doc=it["documents"][0], has_spec=it["rfc"] in cited)
@@ -1123,7 +1185,7 @@ def export_repo(
     if not is_workspace:
         return _settle_rfc_next_actions(_export_single_repo(repo, ws_name, source_ref=source_ref))
 
-    ws_export = _export_single_repo(repo, ws_name, source_ref=source_ref)
+    ws_export = _export_single_repo(repo, ws_name, source_ref=source_ref, workspace_root=True)
     ws_export["kind"] = "workspace"
     ws_export["repos"] = []
 
@@ -1136,6 +1198,7 @@ def export_repo(
                 resolved_subs.append((sub_name, sub_p))
 
     people_lists = [ws_export["people"]]
+    ws_refs: set[str] = set()
     items = list(ws_export["items"])
     approvals_waiting = list(ws_export["approvals_waiting"])
     events = list(ws_export["events"])
@@ -1158,6 +1221,7 @@ def export_repo(
                 id_prefix=f"{sub_name}/",
             )
             people_lists.append(sub_exp["people"])
+            ws_refs.update(sub_exp.pop("_ws_rfc_refs", []))
             items.extend(sub_exp["items"])
             approvals_waiting.extend(sub_exp["approvals_waiting"])
             events.extend(sub_exp["events"])
@@ -1175,6 +1239,16 @@ def export_repo(
         ws_export["groundwork"]["effective_stage"] = weakest["stage"]
         ws_export["groundwork"]["effective_stage_number"] = weakest["stage_number"]
 
+    # An approved workspace RFC a repo carries on (child RFC, citing spec, amended spec) is tracked there.
+    items = [
+        it
+        for it in items
+        if not (
+            it.get("kind") == "rfc"
+            and it.get("rfc") in ws_refs
+            and (it.get("documents") or [{}])[0].get("approval") == "approved"
+        )
+    ]
     events.sort(key=lambda e: e.get("at") or "", reverse=True)
     ws_export["people"] = _merge_people(people_lists)
     ws_export["items"] = items

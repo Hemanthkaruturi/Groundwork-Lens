@@ -28,13 +28,15 @@
 - `kind`: `"rfc" | "feature" | "bug" | "request" | "contract"`
 - `request_kind` (when `kind == "request"`): `"feature" | "bug"`
 - `stage`:
-  - Features: `rfc`, `spec`, `plan`, `tasks`, `evals`, `build`, `handover`, `done`
-  - Bugs: `open`, `diagnosed`, `fixed`, `closed`
+  - Features: `rfc`, `spec`, `plan`, `tasks`, `evals`, `build`, `handover`, `done`; `archived` for an imported legacy spec classified as archived (a reference, never in progress; `legacy` is true)
+  - Bugs: `open`, `diagnosed`, `fixed`, `closed`. A `fixed` bug has `needs_verification: true`; its `waiting_on` names a person only when the bug record does (`verify_by:` or a `**Waiting on:**` line), never the reporter by guess.
   - Requests: `new`, `questions`, `interviewing`, `converted`, `declined`
   - Contracts: `contract` (where it stands is in its one document's `approval`)
 - `approval` (on `documents[]`): `missing`, `draft`, `in-review`, `approved`, `stale`
 - `documents[]`: `{type, path, title, approval, approvers[], signers[], signed[{who, when, via?}], still_needed[], can_approve, preflight_reason, blocking_rfc?, body_hash, changes_since_approval[]}`
 - `waiting_on[]`: `{person, task, what, inferred}`
+- `rfc`: on a feature, the RFC its spec cites. On an RFC item in a workspace export, a workspace RFC reads `workspace/RFC-000N`, so a repo's own RFC with the same number never looks like it. An approved workspace RFC is left out when a repo carries it on: a repo RFC names it in `parent:` or `request_source:`, a spec cites it, or a spec's Changes section names it.
+- `delivers_rfcs[]` (features): RFCs a spec was amended for (named in its Changes section), as `RFC-000N` or `workspace/RFC-000N`. They count as carried on by this feature.
 - `next_action` (optional): one plain sentence saying what moves the item on, such as
   "Write the handover: specs/001-x/handover.md." Empty when nothing is left to do. Older
   snapshots have no such field.

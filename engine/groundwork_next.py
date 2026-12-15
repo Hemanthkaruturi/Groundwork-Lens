@@ -154,13 +154,17 @@ def feature(
     return _short(f"Next step: {current.get('id') or ''} {current.get('title') or ''}".strip())
 
 
-def bug(*, stage: str, reported_by: str = "", owner: str = "") -> str:
+def bug(*, stage: str, verifier: str = "", owner: str = "") -> str:
     if stage == "open":
         return "Find the cause and record it (fix-bug skill)."
     if stage == "diagnosed":
         return "Fix it, with a test that fails without the fix."
     if stage == "fixed":
-        return f"{reported_by or owner or 'The reporter'}: check the fix, then close the bug."
+        return (
+            f"{verifier}: check the fix live, then close the bug."
+            if verifier
+            else "Check the fix live (in the running system), record what you saw in Verification, then close the bug."
+        )
     return ""
 
 
