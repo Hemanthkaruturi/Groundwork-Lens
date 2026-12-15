@@ -86,6 +86,10 @@ def is_legacy_spec(meta: dict[str, Any]) -> bool:
     """Return True for baseline/pre-GroundWork specs that do not cite an active RFC."""
     if meta.get("legacy") is True or meta.get("baseline") is True:
         return True
+    # A baseline or an imported legacy spec documents what exists; it is never work in progress, whatever its
+    # `rfc:` says (GroundWork issue #22: archived imports that kept an `rfc:` were counted as in progress).
+    if str(meta.get("origin") or "").strip().lower() in ("baseline", "imported"):
+        return True
     rfc_val = str(meta.get("rfc") or "").strip().lower()
     if rfc_val in ("", "(none)", "none", "legacy"):
         return True

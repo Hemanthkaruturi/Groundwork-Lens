@@ -89,7 +89,8 @@ class TestFeatureNextAction(unittest.TestCase):
 
     def test_bugs(self) -> None:
         self.assertIn("Find the cause", NEXT.bug(stage="open"))
-        self.assertEqual(NEXT.bug(stage="fixed", reported_by="Maya Chen"), "Maya Chen: check the fix, then close the bug.")
+        self.assertEqual(NEXT.bug(stage="fixed", verifier="Maya Chen"), "Maya Chen: check the fix live, then close the bug.")
+        self.assertIn("Check the fix live", NEXT.bug(stage="fixed"))  # nobody named: nobody guessed
         self.assertEqual(NEXT.bug(stage="closed"), "")
 
 
